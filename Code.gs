@@ -1,6 +1,6 @@
 /* CYP EAT: the rules. The same text runs in the Google script (shared database), in the app (to show a change at once)
    and in the tests. Plain ES5 so it runs everywhere. */
-var EAT_VERSION = 'beta 1.18';
+var EAT_VERSION = 'beta 1.19';
 var EAT_MEALS = ['Breakfast', 'Lunch', 'Dinner'];
 /* the meals a centre can have now (20/11: breakfast is left out for now; old breakfast counts are still read) */
 var EAT_MEALS_ON = ['Lunch', 'Dinner'];
@@ -1151,29 +1151,78 @@ function readerPrompt_(db) {
     'Halves and quarters as 0.5 and 0.25. Dates are written day/month/year; the year is 20' + new Date().getFullYear().toString().slice(2) + ' if not written. ' +
     'If a note is empty, cut, or its number or quantities cannot be read, set its "readable" to false. If the photo shows no delivery note, return {"notes": []}.';
 }
+/* beta 1.19: two readers, measured on the notes already saved (readerTestFast, readerTestGood, 30/11/2026).
+   FAST: Flash-Lite, 2 to 25 seconds; on 7 saved notes it read every number and place, but 2 to 3 notes had a wrong quantity (3 bags of
+   mealie meal read as 63 of beans or pork, 6 trays of eggs as 36). GOOD: Flash 3.5 with the photo at high resolution read the mealie meal
+   right, but on the free key it takes about 4 minutes, and the newer Flash models answer "high demand". So a person who waits gets FAST,
+   and the photos to check are read again by GOOD in the background (readInbox, every 10 minutes), before the office opens them.
+   With a paid key, readerCfg = good in the script properties gives GOOD to everyone. Both get the last note numbers of each booklet. */
+var READ_FAST = { name: 'fast', models: ['gemini-flash-lite-latest', 'gemini-flash-latest'], high: false, prior: true };
+var READ_GOOD = { name: 'good', models: ['gemini-3.5-flash', 'gemini-3.8-flash', 'gemini-flash-latest'], high: true, prior: true };
+function readCfg_() { return props_().getProperty('readerCfg') === 'good' ? READ_GOOD : READ_FAST; }
+/* the red numbers of the last notes saved before a time, one for each booklet (numbers less than 50 apart are one booklet) */
+function lastNos_(db, before, skip) {
+  var list = db.entries.filter(function (e) { return e.type === 'note' && !e.del && e.data && e.data.no && (!before || e.at < before) && e.data.no !== skip; })
+    .map(function (e) { return Number(e.data.no); }).sort(function (a, b) { return b - a; }), out = [];
+  list.forEach(function (n) { if (!out.some(function (m) { return Math.abs(m - n) < 50; })) out.push(n); });
+  return out.slice(0, 6);
+}
+function readCall_(img, db, cfg, before, skip) {
+  var key = props_().getProperty('geminiKey'); if (!key) return { ok: false, error: 'no_reader' };
+  var text = readerPrompt_(db), nos = cfg.prior ? lastNos_(db, before, skip) : [];
+  if (nos.length) text += ' The red numbers of the last notes saved, one for each booklet, are: ' + nos.join(', ') + '. A new note usually has a number a little after one of these: read each digit carefully, and if a digit is not clear, the number close to these is the right one.';
+  var part = { inline_data: { mime_type: 'image/jpeg', data: img } }, gc = { responseMimeType: 'application/json' };
+  if (cfg.high) gc.mediaResolution = 'MEDIA_RESOLUTION_HIGH';
+  var body = { contents: [{ parts: [{ text: text }, part] }], generationConfig: gc }, last = '', t0 = Date.now();
+  for (var i = 0; i < cfg.models.length; i++) {
+    var res = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models/' + cfg.models[i] + ':generateContent', { method: 'post', contentType: 'application/json', headers: { 'x-goog-api-key': key }, payload: JSON.stringify(body), muteHttpExceptions: true });
+    var code = res.getResponseCode(); last = cfg.models[i] + ' ' + code + ' ' + res.getContentText().slice(0, 160);
+    /* 404: the model name is gone (or not open to this key); 500/503: the model is busy ("high demand", 24/11); 400 on the high
+       resolution of an older model: try the next model */
+    if (code === 404 || code === 500 || code === 503 || (code === 400 && i < cfg.models.length - 1 && !/API key/i.test(last))) continue;
+    if (code !== 200) return { ok: false, error: code === 400 || code === 403 ? 'reader_key' : (code === 429 ? 'reader_busy' : 'reader'), detail: last };
+    var out = JSON.parse(res.getContentText()), parts = (((out.candidates || [])[0] || {}).content || {}).parts || [], tx = '';
+    for (var j = 0; j < parts.length; j++) if (parts[j].text && !parts[j].thought) tx += parts[j].text;
+    var r; try { r = JSON.parse(tx.replace(/^\s*```(?:json)?/, '').replace(/```\s*$/, '')); } catch (e) { return { ok: false, error: 'reader', detail: 'not json' }; }
+    var notes = (r.notes || (r.note_number !== undefined ? [r] : [])).map(function (n) { return readOne_(n, db); });
+    return { ok: true, notes: notes, model: cfg.models[i], ms: Date.now() - t0 };
+  }
+  return { ok: false, error: 'reader', detail: last };
+}
 /* have: the id of the photo when it is already on Drive (a photo to check): it is not saved again */
 function readNote_(img, db, have) {
   var key = props_().getProperty('geminiKey'); if (!key) return { ok: false, error: 'no_reader' };
   var name = 'delivery-' + Utilities.formatDate(new Date(), 'Africa/Lusaka', 'yyyy-MM-dd_HHmmss') + '.jpg';
   var file = have ? { getId: function () { return have; } } : photoFolder_().createFile(Utilities.newBlob(Utilities.base64Decode(img), 'image/jpeg', name));
-  var body = { contents: [{ parts: [{ text: readerPrompt_(db) }, { inline_data: { mime_type: 'image/jpeg', data: img } }] }], generationConfig: { responseMimeType: 'application/json' } };
-  /* Flash-Lite reads a photo in about 10 seconds. Flash takes one to two minutes on the free key (20/11/2026): it is used only
-     if the Flash-Lite name stops existing. A note Flash-Lite cannot read is photographed again: that is faster than waiting. */
-  var models = [props_().getProperty('geminiModel') || 'gemini-flash-lite-latest', 'gemini-flash-latest'], best = null, last = '';
-  for (var i = 0; i < models.length && !best; i++) {
-    var res = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models/' + models[i] + ':generateContent', { method: 'post', contentType: 'application/json', headers: { 'x-goog-api-key': key }, payload: JSON.stringify(body), muteHttpExceptions: true });
-    var code = res.getResponseCode(); last = code + ' ' + res.getContentText().slice(0, 160);
-    /* 404: the model name is gone; 500/503: the model is busy ("high demand", 24/11): try the next model */
-    if (code === 404 || code === 500 || code === 503) continue;
-    if (code !== 200) return { ok: false, error: code === 400 || code === 403 ? 'reader_key' : (code === 429 || code === 503 ? 'reader_busy' : 'reader'), detail: last, photo: file.getId() };
-    var out = JSON.parse(res.getContentText()), parts = (((out.candidates || [])[0] || {}).content || {}).parts || [], text = '';
-    for (var j = 0; j < parts.length; j++) if (parts[j].text) text += parts[j].text;
-    var r; try { r = JSON.parse(text.replace(/^\s*```(?:json)?/, '').replace(/```\s*$/, '')); } catch (e) { return { ok: false, error: 'reader', detail: 'not json', photo: file.getId() }; }
-    var notes = (r.notes || (r.note_number !== undefined ? [r] : [])).map(function (n) { return readOne_(n, db); });
-    best = { notes: notes, model: models[i] };
+  var r = readCall_(img, db, readCfg_());
+  if (!r.ok) return { ok: false, error: r.error, detail: r.detail, photo: file.getId() };
+  return { ok: true, photo: file.getId(), reads: r.notes, read: r.notes[0] || { clear: false, no: '', date: '', centre: '', q: {} }, model: r.model };
+}
+/* Run from the editor (it reads only, it writes nothing): the reader on the last notes saved with a photo, compared with what the
+   office saved. The log gives, for each note, whether the number, the place and every quantity were read right, and the time. */
+function readerTestFast() { readerTest_(READ_FAST); }
+function readerTestGood() { readerTest_(READ_GOOD); }
+function readerTest_(cfg) {
+  var db = store_().load(), t0 = Date.now(), seen = {}, list = [], tot = { n: 0, no: 0, place: 0, items: 0, all: 0, ms: 0, fail: 0 };
+  db.entries.filter(function (e) { return e.type === 'note' && !e.del && e.data && e.data.photo && !e.data.off; })
+    .sort(function (a, b) { return a.at < b.at ? 1 : -1; })
+    .forEach(function (e) { if (!seen[e.data.photo] && list.length < 8) { seen[e.data.photo] = 1; list.push(e); } });
+  Logger.log('Reader ' + cfg.name + ' (' + cfg.models[0] + (cfg.high ? ', high resolution' : '') + (cfg.prior ? ', last numbers' : '') + '): ' + list.length + ' notes');
+  for (var i = 0; i < list.length; i++) {
+    if (Date.now() - t0 > 290000) { Logger.log('Stopped: 5 minutes.'); break; }
+    var e = list[i], img; try { img = Utilities.base64Encode(DriveApp.getFileById(e.data.photo).getBlob().getBytes()); } catch (x) { Logger.log(e.data.no + ': photo not found'); continue; }
+    var r = readCall_(img, db, cfg, e.at, e.data.no); tot.n++;
+    if (!r.ok) { tot.fail++; Logger.log(e.data.no + ': ' + r.error + ' ' + (r.detail || '')); continue; }
+    tot.ms += r.ms;
+    var best = r.notes.filter(function (n) { return n.no === e.data.no; })[0] || r.notes.filter(function (n) { return n.centre === e.centre; })[0] || r.notes[0] || { no: '', centre: '', q: {} };
+    var ids = {}, k, ok = 0, all = 0; for (k in e.data.q) ids[k] = 1; for (k in best.q) ids[k] = 1;
+    for (k in ids) { all++; if (Number(best.q[k] || 0) === Number(e.data.q[k] || 0)) ok++; }
+    var gN = best.no === e.data.no, gP = best.centre === e.centre, gI = ok === all;
+    tot.no += gN ? 1 : 0; tot.place += gP ? 1 : 0; tot.items += gI ? 1 : 0; tot.all += gN && gP && gI ? 1 : 0;
+    Logger.log(e.data.no + ' ' + e.centre + ': number ' + (gN ? 'right' : 'read ' + best.no) + ', place ' + (gP ? 'right' : 'read ' + (best.centre || best.placeText)) +
+      ', quantities ' + ok + '/' + all + (gI ? '' : ' (saved ' + JSON.stringify(e.data.q) + ', read ' + JSON.stringify(best.q) + ')') + ' · ' + r.model + ' ' + Math.round(r.ms / 1000) + ' s');
   }
-  if (!best) return { ok: false, error: 'reader', detail: last, photo: file.getId() };
-  return { ok: true, photo: file.getId(), reads: best.notes, read: best.notes[0] || { clear: false, no: '', date: '', centre: '', q: {} }, model: best.model };
+  Logger.log('Total ' + cfg.name + ': ' + tot.n + ' read, ' + tot.fail + ' failed. Number right ' + tot.no + ', place right ' + tot.place + ', all quantities right ' + tot.items + ', the whole note right ' + tot.all + '. Average ' + Math.round(tot.ms / Math.max(1, tot.n - tot.fail) / 1000) + ' s.');
 }
 /* ===== beta 1.15: the photos to check. A phone sends a picture of a delivery note and nothing else: it is saved in its own folder.
    The office opens it, the photo reader reads it then (once: what it read is kept in the description of the file), and when the note
@@ -1213,7 +1262,7 @@ var inbox_ = {
     var img = Utilities.base64Encode(f.getBlob().getBytes()), m = inboxMeta_(f), why = '';
     if (!m.reads) {
       var r = readerOn_() ? readNote_(img, db, id) : { ok: false, error: 'no_reader' };
-      if (r.ok) { m.reads = r.reads || []; try { f.setDescription(JSON.stringify(m)); } catch (e) {} } else why = r.error || 'reader';
+      if (r.ok) { m.reads = r.reads || []; m.fast = r.model; try { f.setDescription(JSON.stringify(m)); } catch (e) {} } else why = r.error || 'reader';
     }
     return { ok: true, photo: id, image: img, at: m.at || '', reads: m.reads || [], why: why };
   },
@@ -1223,6 +1272,31 @@ var inbox_ = {
     f.moveTo(photoFolder_()); return { ok: true };
   }
 };
+/* beta 1.19: every 10 minutes Google runs readInbox: the photos to check that the better reader has not read yet are read by it, one
+   after the other, for about a minute of starting time (one reading can take 4 minutes on the free key). Its reading replaces the fast
+   one in the description of the file, so the office gets it when it opens the photo. A photo the better reader cannot read after 6
+   tries keeps the fast reading. installReader() is run once from the editor. */
+function readInbox() {
+  if (!readerOn_()) return;
+  var lock = LockService.getScriptLock(); if (!lock.tryLock(1000)) return;
+  try {
+    var t0 = Date.now(), db = null, it = inboxFolder_().getFiles();
+    while (it.hasNext() && Date.now() - t0 < 60000) {
+      var f = it.next(), m = inboxMeta_(f);
+      if (m.good || m.discarded || (m.goodTries || 0) >= 6) continue;
+      db = db || store_().load();
+      var r = readCall_(Utilities.base64Encode(f.getBlob().getBytes()), db, READ_GOOD);
+      m = inboxMeta_(f);
+      if (r.ok) { m.reads = r.notes; m.good = r.model; } else m.goodTries = (m.goodTries || 0) + 1;
+      try { f.setDescription(JSON.stringify(m)); } catch (e) {}
+    }
+  } finally { lock.releaseLock(); }
+}
+function installReader() {
+  ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === 'readInbox') ScriptApp.deleteTrigger(t); });
+  ScriptApp.newTrigger('readInbox').timeBased().everyMinutes(10).create();
+  Logger.log('Done: the photos to check are read again by the better reader every 10 minutes.');
+}
 /* the photo of the plan of the week a kitchen writes on paper ("Weekly food quantities"), saved on Drive and read by Gemini.
    Sapa is supper: the dinner. Every number changes from week to week. */
 function readPlanPrompt_(db) {
