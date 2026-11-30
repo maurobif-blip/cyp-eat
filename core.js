@@ -1,6 +1,6 @@
 /* CYP EAT: the rules. The same text runs in the Google script (shared database), in the app (to show a change at once)
    and in the tests. Plain ES5 so it runs everywhere. */
-var EAT_VERSION = 'beta 1.14';
+var EAT_VERSION = 'beta 1.15';
 var EAT_MEALS = ['Breakfast', 'Lunch', 'Dinner'];
 /* the meals a centre can have now (20/11: breakfast is left out for now; old breakfast counts are still read) */
 var EAT_MEALS_ON = ['Lunch', 'Dinner'];
@@ -920,6 +920,25 @@ function eatHandle(req, store) {
   var dirty = upgraded;
   if (s.fails[mode] || s.lock[mode]) { s.fails[mode] = 0; s.lock[mode] = ''; dirty = true; }
   if (a === 'login') { if (dirty) store.save(db, null); return { ok: true, now: now }; }
+  /* beta 1.15 (Mauro, 30/11: an old phone with poor internet; the person who takes the pictures must have nothing else to do). A phone keeps
+     each picture and sends it when there is internet (photo_put): it is only saved, in the photos to check. The office opens the next photo
+     to check (inbox_read: the photo reader reads it then, once), saves the note with the usual form, and the photo leaves the list (inbox_done).
+     Nothing is written in the database here: the note is saved by the usual sync. */
+  if (a === 'photo_put' || a === 'inbox_list' || a === 'inbox_read' || a === 'inbox_done') {
+    if (mode === 'entry') return { ok: false, error: 'rights' };
+    if (!store.inbox) return { ok: false, error: 'no_inbox' };
+    try {
+      if (a === 'photo_put') {
+        var pid = String(req.id || ''), pim = String(req.image || ''), pat = String(req.at || '');
+        if (!/^[A-Za-z0-9]{6,40}$/.test(pid)) return { ok: false, error: 'id' };
+        if (!pim || pim.length > 6000000 || !/^[A-Za-z0-9+\/=]+$/.test(pim)) return { ok: false, error: 'image' };
+        return store.inbox.put(pid, pim, /^\d{4}-\d\d-\d\dT[\d:.]+Z$/.test(pat) && pat <= now ? pat : now);
+      }
+      if (a === 'inbox_list') return { ok: true, items: store.inbox.list() };
+      if (a === 'inbox_read') return store.inbox.read(String(req.photo || ''), db);
+      return store.inbox.done(String(req.photo || ''), !!req.discard);
+    } catch (errI) { return { ok: false, error: 'inbox', detail: String(errI).slice(0, 200) }; }
+  }
   /* the photo of a delivery note: saved on Drive and read by the photo reader; nothing is written in the database here */
   if (a === 'read') {
     if (req.kind === 'plan' ? mode === 'delivery' : mode === 'entry') return { ok: false, error: 'rights' };

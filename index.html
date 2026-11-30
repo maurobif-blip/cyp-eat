@@ -111,6 +111,20 @@ p .dg { width: 12px; height: 12px; vertical-align: -1px; font-size: 0; }
 .ovck--3 { color: var(--ink-muted); }
 .cyp-tiles.ovtiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: var(--space-3); }
 .cyp-tiles.ovtiles .cyp-stat { margin: 0; }
+/* beta 1.15: the screen with one button, for the person who only takes the pictures of the delivery notes. The button fills the screen above
+   the fold: it cannot be missed (WCAG 2.2, 2.5.8 asks 24 px, 2.5.5 asks 44 px; this is the whole width and half the height) */
+.snap { display: grid; gap: var(--space-4); }
+.snap-btn { min-height: 46vh; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: var(--space-4); font-size: 1.5rem; line-height: 1.2; white-space: normal; text-align: center; border-radius: var(--space-4); }
+.snap-btn svg { width: 96px; height: 96px; }
+.snap-st { margin: 0; display: flex; align-items: center; justify-content: center; gap: var(--space-2); font-size: 1.375rem; font-weight: 700; }
+.snap-ok { color: var(--ok); }
+.snap-ok svg { width: 40px; height: 40px; }
+.snap-info { display: grid; gap: var(--space-2); }
+.snap-line { margin: 0; display: flex; align-items: center; justify-content: center; gap: var(--space-2); font-size: 1.125rem; text-align: center; }
+.snap-line svg { flex: 0 0 auto; width: 28px; height: 28px; }
+.snap-sent { color: var(--ok); font-weight: 700; }
+/* the photo to check in the office: large enough to read the numbers */
+img.photo.rdimg.rdbig { max-height: 70vh; }
 </style>
 </head>
 <body>
@@ -445,9 +459,9 @@ function fixedMeals() { return centreMeals().filter(function (m) { return countM
 /* the main pages, then More: the tools that are not a page (Comment, Change, Sign out) */
 function navItems() {
   var m = S.sess.mode;
-  return (m === 'admin' ? [['overview', 'Overview', 'chart'], ['settings', 'Settings', 'gear']] : (m === 'delivery' ? [['deliver', 'Deliveries', 'truck']] : [['people', 'Portions', 'people'], ['today', 'Daily', 'food'], ['week', 'Weekly', 'week']]));
+  return (m === 'admin' ? [['overview', 'Overview', 'chart'], ['settings', 'Settings', 'gear']] : (m === 'delivery' ? [['snap', 'Pictures', 'camera'], ['deliver', 'Notes', 'truck']] : [['people', 'Portions', 'people'], ['today', 'Daily', 'food'], ['week', 'Weekly', 'week']]));
 }
-function navOn() { var s = S.scr, m = S.sess.mode; if (m === 'admin') return s === 'settings' ? s : 'overview'; if (m === 'delivery') return 'deliver'; return NAV[s]; }
+function navOn() { var s = S.scr, m = S.sess.mode; if (m === 'admin') return s === 'settings' ? s : 'overview'; if (m === 'delivery') return s === 'snap' ? 'snap' : 'deliver'; return NAV[s]; }
 function navBar(wide) {
   var on = navOn(), links = navItems().map(function (x) { return '<a href="#" class="navi' + (wide ? ' label-caps' : '') + '" data-a="go" data-to="' + x[0] + '"' + (x[0] === on ? ' aria-current="page"' : '') + '>' + (wide ? '' : ic(x[2])) + x[1] + '</a>'; }).join('');
   return wide ? '<nav class="cyp-nav" aria-label="Main">' + links + '</nav>' : '<nav class="cyp-tabbar cyp-tabbar--fixed" aria-label="Main">' + links + '</nav>';
@@ -502,7 +516,7 @@ function openModal(fn) { S.modal = fn; drawModal(); }
 function vvSet() { var v = window.visualViewport; if (!v) return; document.documentElement.style.setProperty('--vvh', Math.round(v.height) + 'px'); document.documentElement.style.setProperty('--vvt', Math.round(v.offsetTop) + 'px'); }
 if (window.visualViewport) { window.visualViewport.addEventListener('resize', vvSet); window.visualViewport.addEventListener('scroll', vvSet); vvSet(); }
 function closeModal() { S.modal = null; drawModal(); if (S.waiting) render(); }
-var NAV = { plan: 'week', today: 'today', people: 'people', menu: 'today', before: 'today', after: 'today', week: 'week', startweek: 'week', endweek: 'week', deliveries: 'week', note: 'week', overview: 'overview', settings: 'settings', deliver: 'deliver', more: 'more' };
+var NAV = { plan: 'week', today: 'today', people: 'people', menu: 'today', before: 'today', after: 'today', week: 'week', startweek: 'week', endweek: 'week', deliveries: 'week', note: 'week', overview: 'overview', settings: 'settings', deliver: 'deliver', snap: 'snap', more: 'more' };
 /* More remembers the page the person came from and what was written on it: a comment is about that page, and Back returns to it with nothing lost */
 function go(scr, back) { if (!back && S.sess && S.scr && S.scr !== scr) { S.hist = (S.hist || []).concat([S.scr]).slice(-20); try { history.pushState({ eat: 1 }, ''); } catch (e) {} }
   peopleFlush(); if (scr === 'settings') S.setSec = ''; if (scr === 'more' && S.scr !== 'more') { S.from = S.scr; S.keepF = S.f; } S.scr = scr; S.f = {}; S.msg = ''; S.notice = ''; S.good = ''; enter(scr); render(); }
@@ -1019,7 +1033,7 @@ function gapsText(gaps) { return gaps.map(function (g) { return g.from === g.to 
 SCREENS.deliveries = function () {
   var db = view(), mon = S.week, notes = eatNotes(db, mon, eatAddDays(mon, 6)), gaps = eatNoteGaps(db);
   var out = (S.sess.mode === 'admin' ? backBtn('overview', 'Overview') : weekLink()) + title('Delivery notes') + '<p class="muted">Copy the delivery notes of Self Reliance, one by one, once a week.</p>' + weekBar() +
-    btn('Add a delivery note', 'data-a="noteNew"', 'primary block');
+    btn('Add a delivery note', 'data-a="noteNew"', 'primary block') + inboxCard();
   if (gaps.length) out += banner('danger', 'Numbers not saved: ' + gapsText(gaps) + '. Check the book.');
   var any = false;
   places(db).forEach(function (c) {
@@ -1055,6 +1069,7 @@ SCREENS.note = function () {
     card(field('Remark on the note', 'nrm', '<input id="nrm" class="cyp-input" type="text" data-f="remark" value="' + esc(f.remark) + '">', 'For two weeks, for Chinika House…') +
       field('Received by', 'nrc', '<input id="nrc" class="cyp-input" type="text" data-f="recv" value="' + esc(f.recv) + '">')) +
     btn('Save the note', 'data-a="noteSave"', 'primary block') +
+    (S.rd && S.rd.inbox && f.rdId === S.rd.id ? btn(f.dropAsk ? 'Press again to take this photo off the list' : 'Not a delivery note: take this photo off the list', 'data-a="inboxDrop"', 'danger') : '') +
     (f.orig ? btn(f.offAsk ? 'Press again to remove note ' + esc(f.orig) : 'Remove this note', 'data-a="noteOff"', 'danger') : '');
 };
 function endPill(it, s) {
@@ -1214,10 +1229,10 @@ SCREENS.deliver = function () {
   }
   if (v.step === 'saved') return banner('ok', 'Saved: delivery note' + (v.nos.length > 1 ? 's ' + esc(v.nos.join(' and ')) : ' ' + esc(v.nos[0])) + '. Thank you.') +
     (v.unclear ? banner('warn', (v.unclear === 1 ? 'One more note in the picture could not be read' : v.unclear + ' more notes could not be read') + ': take a picture of it alone.') : '') +
-    camButton('Take a picture of the next delivery note', true) + today;
+    inboxCard() + camButton('Take a picture of the next delivery note', true) + today;
   if (v.step === 'error') return title(esc(v.title)) + photo + banner('danger', esc(v.msg), 'alert') +
     (v.retry ? btn('Try again', 'data-a="dvRetry"', 'primary block') : '') + camButton('Take the picture again', !v.retry) + today;
-  return title('Delivery notes') + '<p>Take a picture of each delivery note, flat, with the whole note in the picture. Or write the note by hand.</p>' + camButton('Take a picture of the delivery note', true) + today;
+  return title('Delivery notes') + '<p>Take a picture of each delivery note, flat, with the whole note in the picture. Or write the note by hand.</p>' + camButton('Take a picture of the delivery note', true) + inboxCard() + (OUT.list.length ? '<div class="snap-info">' + outState() + '</div>' : '') + today;
 };
 /* ===== the plan of the week (beta 1.3): the paper each kitchen writes for the week, with the people of each meal, the other places it cooks for,
    and the food of each day. Every number changes from week to week. A photo read by the photo reader fills the form; the form can also be written by hand.
@@ -1740,6 +1755,7 @@ SCREENS.overview = function () {
   accs.forEach(function (a) { tot.eaten += a.eaten; tot.plan += a.planP; tot.past += a.past; tot.done += a.done; tot.miss += a.missing.length; tot.unacc += a.unacc; a.missing.forEach(function (m) { tot.missP += m.portions || 0; }); tot.notes += a.notes; if (a.fridge) tot.fridges = (tot.fridges || 0) + 1; });
   var notes = eatNotes(db, mon, eatAddDays(mon, 6)), gaps = eatNoteGaps(db);
   var out = title('Overview') + weekBar();
+  inboxLoad(); if (inboxCount()) out += '<div data-inboxline>' + banner('', plural(inboxCount(), 'photo', 'photos') + ' of delivery notes to check.', 'status', btn('Open', 'data-a="go" data-to="deliveries"')) + '</div>';
   /* the four numbers of the week */
   out += '<div class="cyp-tiles ovtiles">' +
     stat('Portions eaten', tot.eaten, tot.plan ? 'menu of the week: ' + nf(tot.plan) + ' on the same days' : 'counted this week') +
@@ -1883,10 +1899,10 @@ function startSession() {
   S.ovOn = false; S.ovSec = 'plates'; S.ovC = ''; S.from = ''; S.keepF = null;
   S.date = todayStr(); S.today = S.date; S.week = eatMonday(S.date); askDay(false);
   if (S.sess.mode === 'admin') { S.scr = 'overview'; }
-  else if (S.sess.mode === 'delivery') { S.dv = { step: 'start' }; S.scr = 'deliver'; }
+  else if (S.sess.mode === 'delivery') { S.dv = { step: 'start' }; S.scr = 'snap'; }
   else if (!S.sess.nid) S.scr = 'name';
   else S.scr = 'centre'; /* every time the app is opened: which centre, then which day */
-  enter(S.scr); render(); sync();
+  enter(S.scr); render(); sync(); outFlush(); inboxDoneFlush();
   setTimeout(installAsk, 1500);
 }
 function signOut(msg) { S.hist = []; S.sess = null; KV.del('sess'); S.scr = 'signin'; S.pin = ''; S.msg = msg || ''; S.notice = msg || ''; render(); }
@@ -1905,6 +1921,152 @@ A.rmDo = function () {
   closeModal(); S.f.rt = {}; S.notice = '';
   S.good = 'Removed from ' + centreName(S.f.rc) + ', ' + dayName(S.f.rd) + ': ' + listWords(picked.map(function (g) { return g.name.toLowerCase(); })) + '.';
   S.keepScroll = true; render();
+};
+
+/* ===== beta 1.15: the pictures kept on the phone =====
+   Mauro, 30/11: "the photo must be uploaded, but on an old phone with poor internet it is a problem"; the person who takes the pictures "must
+   find it very simple". A picture is never refused for lack of internet: it is kept on the phone (IndexedDB) and sent when the internet is
+   there, one at a time, tried again every 30 seconds, when the phone comes back online and when the app is opened again. The phone does not
+   wait for the reading and does not check the note: the office does (Photos to check). */
+var OUT = { list: KV.get('out', []), busy: false, mem: {}, day: KV.get('outday', { d: '', n: 0 }), lost: KV.get('outlost', 0), noKeep: false };
+function outStore(mode, fn, done) {
+  var over = false; function end(v, fail) { if (over) return; over = true; done(v, fail); }
+  try {
+    var rq0 = indexedDB.open('cyp-eat-photos', 1);
+    rq0.onupgradeneeded = function () { rq0.result.createObjectStore('p'); };
+    rq0.onerror = function () { end(null, true); };
+    rq0.onsuccess = function () {
+      var db = rq0.result;
+      try {
+        var tx = db.transaction('p', mode), rq = fn(tx.objectStore('p'));
+        tx.oncomplete = function () { end(rq && rq.result, false); try { db.close(); } catch (e) {} };
+        tx.onerror = tx.onabort = function () { end(null, true); try { db.close(); } catch (e) {} };
+      } catch (e) { end(null, true); }
+    };
+  } catch (e) { end(null, true); }
+}
+function outDraw() { if (S.sess && (S.scr === 'snap' || S.scr === 'deliver')) bgRender(); }
+/* a new picture: kept first, then sent. If the phone cannot keep it, it stays in the open app and the screen says so */
+function outAdd(data, cb) {
+  var rec = { id: uid(), at: nowIso() };
+  outStore('readwrite', function (st) { return st.put(data, rec.id); }, function (res, fail) {
+    if (fail) { OUT.mem[rec.id] = data; OUT.noKeep = true; }
+    OUT.list.push(rec); KV.set('out', OUT.list);
+    var t = todayStr(); if (OUT.day.d !== t) OUT.day = { d: t, n: 0 }; OUT.day.n++; KV.set('outday', OUT.day);
+    cb(rec); outFlush();
+  });
+}
+function outData(id, cb) { if (OUT.mem[id]) return cb(OUT.mem[id]); outStore('readonly', function (st) { return st.get(id); }, function (res) { cb(res || null); }); }
+function outDrop(id) { delete OUT.mem[id]; OUT.list = OUT.list.filter(function (x) { return x.id !== id; }); KV.set('out', OUT.list); outStore('readwrite', function (st) { return st['delete'](id); }, function () {}); }
+function outFlush() {
+  if (OUT.busy || !OUT.list.length || !S.cfg || !S.sess || S.sess.mode === 'entry') return;
+  OUT.busy = true; var rec = OUT.list[0];
+  outData(rec.id, function (data) {
+    /* the picture is not on the phone any more (it could not be kept and the app was closed): it has to be taken again */
+    if (!data) { outDrop(rec.id); OUT.lost++; KV.set('outlost', OUT.lost); OUT.busy = false; outDraw(); return outFlush(); }
+    outDraw();
+    post({ action: 'photo_put', mode: S.sess.mode, cred: S.sess.cred, id: rec.id, at: rec.at, image: data }, 180000).then(function (res) {
+      OUT.busy = false;
+      if (res && res.ok) { outDrop(rec.id); S.online = true; S.inboxAt = 0; outDraw(); return outFlush(); }
+      if (res && res.error === 'pin') return signOut('The deliveries PIN has changed. Sign in again.');
+      outDraw();
+    })['catch'](function () { OUT.busy = false; outDraw(); });
+  });
+}
+setInterval(function () { if (S.sess) { outFlush(); inboxDoneFlush(); } }, 30000);
+window.addEventListener('online', function () { outFlush(); inboxDoneFlush(); });
+document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible' && S.sess) { outFlush(); inboxDoneFlush(); } });
+/* the screen of the person who takes the pictures: one button, and what happened to the pictures (W3C, Making Content Usable for People with
+   Cognitive and Learning Disabilities: a short critical path, no content that is not needed, feedback, no data lost, nothing to remember) */
+function outState() {
+  var n = OUT.list.length, t = todayStr(), today = OUT.day.d === t ? OUT.day.n : 0;
+  return (today ? '<p class="snap-line"><span><strong class="num">' + today + '</strong> ' + (today === 1 ? 'picture' : 'pictures') + ' today</span></p>' : '') +
+    (n ? '<p class="snap-line snap-wait" data-out="' + n + '">' + ic(OUT.busy ? 'sync' : 'wifioff') + '<span><strong class="num">' + n + '</strong> still to send. ' + (n === 1 ? 'It goes' : 'They go') + ' by ' + (n === 1 ? 'itself' : 'themselves') + ' when there is internet.</span></p>'
+      : (today ? '<p class="snap-line snap-sent" data-out="0">' + ic('okc') + '<span>All sent</span></p>' : '')) +
+    (OUT.noKeep && n ? banner('warn', 'This phone cannot keep the pictures: leave the app open until they are sent.') : '') +
+    (OUT.lost ? banner('danger', plural(OUT.lost, 'picture was', 'pictures were') + ' not kept by this phone. Take ' + (OUT.lost === 1 ? 'it' : 'them') + ' again.', 'alert', btn('Close', 'data-a="outLostOk"')) : '');
+}
+SCREENS.snap = function () {
+  var just = S.snapOk && Date.now() - S.snapOk < 5000;
+  return '<div class="snap">' +
+    '<label class="cyp-btn cyp-btn--primary snap-btn" for="cam">' + ic('camera') + '<span>Take a picture of the note</span></label>' +
+    (S.snapBusy ? '<p class="snap-st" role="status">Keeping the picture…</p>' : (just ? '<p class="snap-st snap-ok" role="status">' + ic('okc') + 'Picture kept</p>' : '')) +
+    '<div class="snap-info" id="snapinfo">' + outState() + '</div></div>';
+};
+A.snap = function (el) {
+  var f = el.files && el.files[0]; if (!f) return;
+  S.snapBusy = true; S.snapOk = 0; S.notice = ''; render();
+  shrinkPhoto(f, function (url) {
+    try { el.value = ''; } catch (e) {}
+    S.snapBusy = false;
+    if (!url) { S.notice = 'This picture cannot be opened. Take the picture again.'; return render(); }
+    outAdd(url.split(',')[1], function () { S.snapOk = Date.now(); vibrate(); render(); setTimeout(function () { if (S.scr === 'snap') bgRender(); }, 5200); });
+  });
+};
+A.outLostOk = function () { OUT.lost = 0; KV.set('outlost', 0); render(); };
+/* ===== the photos to check: the office opens each photo, the photo reader fills the form, the person checks it with the picture and saves ===== */
+S.inboxEnd = KV.get('inboxend', []);
+function inboxOn() { return !!S.sess && S.sess.mode !== 'entry' && !!S.cfg; }
+function inboxLoad(force) {
+  if (!inboxOn() || S.inboxBusy || (!force && S.inboxAt && Date.now() - S.inboxAt < 20000)) return;
+  S.inboxBusy = true;
+  post({ action: 'inbox_list', mode: S.sess.mode, cred: S.sess.cred }, 30000).then(function (res) {
+    S.inboxBusy = false; S.inboxAt = Date.now();
+    if (!res || !res.ok) return;
+    var was = inboxLeft().length, first = !S.inbox; S.inbox = res.items || [];
+    var n = inboxLeft().length; KV.set('inboxn', n);
+    if ((first || was !== n) && (S.scr === 'overview' || S.scr === 'deliveries' || S.scr === 'deliver')) bgRender();
+  })['catch'](function () { S.inboxBusy = false; S.inboxAt = Date.now(); });
+}
+/* the photos still to check: without the ones just done, whose "done" is still on its way */
+function inboxLeft() { return (S.inbox || []).filter(function (x) { return !S.inboxEnd.some(function (d) { return d.photo === x.photo; }); }); }
+function inboxCount() { return S.inbox ? inboxLeft().length : KV.get('inboxn', 0); }
+function inboxDone(photo, discard) {
+  S.inboxEnd.push({ photo: photo, discard: !!discard }); KV.set('inboxend', S.inboxEnd); KV.set('inboxn', inboxLeft().length); inboxDoneFlush();
+}
+function inboxDoneFlush() {
+  if (!inboxOn() || S.inboxEndBusy || !S.inboxEnd.length) return;
+  S.inboxEndBusy = true; var d = S.inboxEnd[0];
+  post({ action: 'inbox_done', mode: S.sess.mode, cred: S.sess.cred, photo: d.photo, discard: d.discard }, 30000).then(function (res) {
+    S.inboxEndBusy = false; if (!res || !res.ok) return;
+    S.inbox = (S.inbox || []).filter(function (x) { return x.photo !== d.photo; });
+    S.inboxEnd = S.inboxEnd.filter(function (x) { return x.photo !== d.photo; }); KV.set('inboxend', S.inboxEnd); inboxDoneFlush();
+  })['catch'](function () { S.inboxEndBusy = false; });
+}
+function inboxCard() {
+  if (!inboxOn()) return '';
+  inboxLoad();
+  var n = inboxCount(); if (!n) return '';
+  return '<div class="cyp-card cyp-card--stack" data-inbox="' + n + '">' + h3(plural(n, 'photo', 'photos') + ' to check') +
+    '<p>Pictures of delivery notes taken on a phone. Open each one, check the numbers with the picture and save the note.</p>' +
+    btn(S.inboxOpen ? 'Opening the photo…' : 'Check the next photo', 'data-a="inboxNext"', 'primary block', 'camera') + '</div>';
+}
+var RDWHY = { no_reader: 'the photo reader is not set up', reader_busy: 'the photo reader is busy', reader_key: 'the key of the photo reader is wrong' };
+A.inboxNext = function () {
+  if (S.inboxOpen) return;
+  var it = inboxLeft()[0]; if (!it) { inboxLoad(true); return; }
+  S.inboxOpen = true; S.notice = ''; S.good = ''; S.keepScroll = true; render();
+  post({ action: 'inbox_read', mode: S.sess.mode, cred: S.sess.cred, photo: it.photo }, 120000).then(function (res) {
+    S.inboxOpen = false;
+    if (!res || !res.ok) {
+      if (res && res.error === 'nofile') { S.inbox = (S.inbox || []).filter(function (x) { return x.photo !== it.photo; }); S.inboxAt = 0; }
+      S.notice = res && res.error === 'nofile' ? 'This photo was already checked.' : 'The photo could not be opened. Try again.'; return render();
+    }
+    var reads = (res.reads || []).filter(function (r) { var hq = false; for (var k in (r.q || {})) hq = true; return r.no || r.centre || hq; });
+    var rd = S.rd = { img: 'data:image/jpeg;base64,' + res.image, data: res.image, state: reads.length ? 'read' : 'failed', why: reads.length ? '' : (RDWHY[res.why] || (res.why ? 'the photo reader gave an error' : 'the photo is not clear')),
+      reads: reads, t0: Date.now(), id: uid(), i: 0, saved: [], photo: res.photo, inbox: res.photo, at: res.at || '' };
+    S.dv = { step: 'start' }; S.dvBack = null; S.notePre = null; S.noteNo = ''; go('note'); S.f.rdId = rd.id; S.f.photo = rd.photo;
+    /* a note without a date that can be read: the day the picture was taken */
+    if (rd.at && !(reads[0] && reads[0].date)) S.f.date = eatToday(rd.at);
+    rdApply(rd);
+  })['catch'](function () { S.inboxOpen = false; S.notice = 'The photo could not be opened. Try again.'; render(); });
+};
+A.inboxDrop = function () {
+  var f = S.f, rd = S.rd; if (!rd || !rd.inbox || f.rdId !== rd.id) return;
+  if (!f.dropAsk) { f.dropAsk = true; S.keepScroll = true; return render(); }
+  inboxDone(rd.inbox, true); S.rd = null;
+  if (S.sess.mode === 'delivery') { S.dv = { step: 'start' }; go('deliver'); } else go('deliveries');
+  S.good = 'Photo taken off the list. It stays on Drive.'; render();
 };
 /* deliveries */
 A.photo = function (el) {
@@ -1951,11 +2113,11 @@ function rdFill(f, r) {
 }
 function rdBox(f) {
   var rd = S.rd; if (!rd || f.rdId !== rd.id) return '';
-  var img = '<img class="photo rdimg" src="' + rd.img + '" alt="The photo of the delivery note">';
+  var img = '<img class="photo rdimg' + (rd.inbox ? ' rdbig' : '') + '" src="' + rd.img + '" alt="The photo of the delivery note">' + (rd.inbox && rd.at ? small('Picture taken on ' + dayName(eatToday(rd.at)) + '.') : '');
   if (rd.state === 'reading') return img + '<p role="status" class="small">Reading the photo… <strong class="num" id="rdsec">' + Math.round((Date.now() - rd.t0) / 1000) + '</strong> s. You can write the note meanwhile.</p>';
   if (rd.state === 'offline') return img + banner('warn', 'No internet: write the note by hand. The photo is not sent.');
   if (rd.state === 'failed') return img + banner('warn', 'The photo could not be read (' + esc(rd.why) + '). Write the note here' + (rd.photo ? ': the photo is kept with it.' : '.'));
-  return img + banner('warn', 'Filled in from the photo: check every number with the paper.' + (rd.reads.length > rd.i + 1 ? ' The photo has ' + rd.reads.length + ' notes: the next one opens after you save this one.' : ''));
+  return img + banner('warn', (rd.inbox ? 'Filled in from the photo: check every number with the picture.' : 'Filled in from the photo: check every number with the paper.') + (rd.reads.length > rd.i + 1 ? ' The photo has ' + rd.reads.length + ' notes: the next one opens after you save this one.' : ''));
 }
 A.dvRetry = function () { if (S.dv && S.dv.data) dvRead(); };
 A.say = function () { try { speechSynthesis.cancel(); var u = new SpeechSynthesisUtterance('The picture says: ' + S.dv.sentence + ' Is this correct?'); u.lang = 'en-GB'; u.rate = 0.9; speechSynthesis.speak(u); } catch (e) {} };
@@ -2259,6 +2421,7 @@ A.noteSave = function () {
   if (rd) {
     rd.saved.push(no); if (!f.photo) rd.savedNo = no; rd.i++;
     if (rd.reads && rd.i < rd.reads.length) { S.noteNo = ''; S.notePre = null; go('note'); S.f.rdId = rd.id; if (rd.photo) S.f.photo = rd.photo; rdFill(S.f, rd.reads[rd.i]); S.good = 'Note ' + no + ' saved. Now the next note of the photo.'; return render(); }
+    if (rd.inbox) { inboxDone(rd.inbox, false); S.rd = null; }
     if (dl) { S.dv = { step: 'saved', nos: rd.saved, unclear: 0 }; return go('deliver'); }
   }
   if (dl) {
@@ -2618,7 +2781,7 @@ function keepInputs() {
   var k = document.createElement('div'); k.id = 'keep'; k.style.display = 'none';
   k.innerHTML = '<input id="cam" type="file" accept="image/*" capture="environment"><input id="gal" type="file" accept="image/*">';
   document.body.appendChild(k);
-  ['cam', 'gal'].forEach(function (id) { document.getElementById(id).addEventListener('change', function () { if (S.sess && S.scr === 'plan') A.planPhoto(this); else if (S.sess && S.scr === 'deliver') A.photo(this); else this.value = ''; }); });
+  ['cam', 'gal'].forEach(function (id) { document.getElementById(id).addEventListener('change', function () { if (S.sess && S.scr === 'plan') A.planPhoto(this); else if (S.sess && S.scr === 'deliver') A.photo(this); else if (S.sess && S.scr === 'snap') A.snap(this); else this.value = ''; }); });
 }
 keepInputs();
 /* iPhone shows the pressed state of a button only when the page listens to touches */
