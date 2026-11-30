@@ -125,6 +125,9 @@ p .dg { width: 12px; height: 12px; vertical-align: -1px; font-size: 0; }
 .snap-sent { color: var(--ok); font-weight: 700; }
 /* the photo to check in the office: large enough to read the numbers */
 img.photo.rdimg.rdbig { max-height: 70vh; }
+/* beta 1.16: the language of the note written by hand; the flag next to Icibemba */
+.langpick .cyp-choice__row span { display: inline-flex; align-items: center; gap: var(--space-2); }
+.langpick svg.flag { flex: 0 0 auto; width: 30px; height: 20px; border-radius: 2px; box-shadow: 0 0 0 1px rgba(0,0,0,.15); }
 </style>
 </head>
 <body>
@@ -1050,27 +1053,27 @@ SCREENS.deliveries = function () {
 SCREENS.note = function () {
   var db = view(), f = S.f, t = todayStr(), dl = S.sess.mode === 'delivery', pl = places(db), stock = db.items.filter(function (it) { return it.stock; });
   var others = pl.filter(function (c) { return c.id !== f.centre; });
-  return backBtn(dl ? 'deliver' : 'deliveries', 'Delivery notes') +
-    title(f.orig ? 'Delivery note ' + esc(f.orig) : 'New delivery note') + rdBox(f) +
-    (f.photo && !(S.rd && f.rdId === S.rd.id) ? '<a class="cyp-btn" target="_blank" rel="noopener" href="https://drive.google.com/file/d/' + esc(f.photo) + '/view">' + ic('camera') + 'See the photo of the note</a>' : '') +
-    card(field('Note number (the red number)', 'nno', '<input id="nno" class="cyp-input num" type="text" inputmode="numeric" autocomplete="off" data-f="no" value="' + esc(f.no) + '"' + (f.orig ? '' : ' data-focus') + '>') +
-      field('Date on the note', 'ndt', '<input id="ndt" class="cyp-input" type="date" max="' + t + '" data-f="date" value="' + esc(f.date) + '">')) +
-    card(pl.length > 3 ? selectField(dl ? 'Who is the note for?' : 'Centre', 'ncen', (f.centre ? [] : [['', 'Choose']]).concat(pl.map(function (c) { return [c.id, shown(c.name)]; })), f.centre, 'noteCentreSel')
-      : choice(dl ? 'Who is the note for?' : 'Centre', pl.map(function (c) { return { l: esc(shown(c.name)), on: c.id === f.centre, at: 'data-a="noteCentre" data-id="' + c.id + '"' }; }), { name: 'ncen' })) +
-    card(h3('What is on the note') + stock.map(function (it) { return qRow(it.id, it.name, it.unit, f.q[it.id], undefined, stepOf(it.unit)); }).join('')) +
-    card(h3('A part for another place') + small('When the note says, for example, "02 chickens for Chinika House". The quantities above stay the whole note.') +
+  return backBtn(dl ? 'deliver' : 'deliveries', L('Delivery notes')) + (f.orig ? '' : langCard()) +
+    title(f.orig ? 'Delivery note ' + esc(f.orig) : L('New delivery note')) + rdBox(f) +
+    (f.photo && !(S.rd && f.rdId === S.rd.id) ? '<a class="cyp-btn" target="_blank" rel="noopener" href="https://drive.google.com/file/d/' + esc(f.photo) + '/view">' + ic('camera') + L('See the photo of the note') + '</a>' : '') +
+    card(field(L('Note number (the red number)'), 'nno', '<input id="nno" class="cyp-input num" type="text" inputmode="numeric" autocomplete="off" data-f="no" value="' + esc(f.no) + '"' + (f.orig ? '' : ' data-focus') + '>') +
+      field(L('Date on the note'), 'ndt', '<input id="ndt" class="cyp-input" type="date" max="' + t + '" data-f="date" value="' + esc(f.date) + '">')) +
+    card(pl.length > 3 ? selectField(L(dl ? 'Who is the note for?' : 'Centre'), 'ncen', (f.centre ? [] : [['', L('Choose')]]).concat(pl.map(function (c) { return [c.id, shown(c.name)]; })), f.centre, 'noteCentreSel')
+      : choice(L(dl ? 'Who is the note for?' : 'Centre'), pl.map(function (c) { return { l: esc(shown(c.name)), on: c.id === f.centre, at: 'data-a="noteCentre" data-id="' + c.id + '"' }; }), { name: 'ncen' })) +
+    card(h3(L('What is on the note')) + stock.map(function (it) { return qRow(it.id, foodName(it), it.unit, f.q[it.id], undefined, stepOf(it.unit)); }).join('')) +
+    card(h3(L('A part for another place')) + small(L('When the note says, for example, "02 chickens for Chinika House". The quantities above stay the whole note.')) +
       ((f.parts || []).length ? list(f.parts.map(function (pt, i) { return row('', esc(partsText(db, [pt])), '', '<button class="cyp-btn" data-a="partOff" data-i="' + i + '">Remove</button>'); }).join('')) : '') +
-      field('Place', 'pto', '<select id="pto" class="cyp-input">' + others.map(function (c) { return '<option value="' + c.id + '">' + esc(shown(c.name)) + '</option>'; }).join('') + '</select>') +
-      field('Food of the part', 'pit', '<select id="pit" class="cyp-input">' + stock.map(function (it) { return '<option value="' + it.id + '">' + esc(it.name) + ' (' + esc(it.unit) + ')</option>'; }).join('') + '</select>') +
-      field('Quantity of the part', 'pqt', '<input id="pqt" class="cyp-input num" type="text" inputmode="decimal">') +
-      btn('Add the part', 'data-a="partAdd"')) +
+      field(L('Place'), 'pto', '<select id="pto" class="cyp-input">' + others.map(function (c) { return '<option value="' + c.id + '">' + esc(shown(c.name)) + '</option>'; }).join('') + '</select>') +
+      field(L('Food of the part'), 'pit', '<select id="pit" class="cyp-input">' + stock.map(function (it) { return '<option value="' + it.id + '">' + esc(foodName(it)) + ' (' + esc(it.unit) + ')</option>'; }).join('') + '</select>') +
+      field(L('Quantity of the part'), 'pqt', '<input id="pqt" class="cyp-input num" type="text" inputmode="decimal">') +
+      btn(L('Add the part'), 'data-a="partAdd"')) +
     (dl ? '' : card(selectField('How long should it last?', 'ndays', [['', 'Not written']].concat([1, 2, 3, 4, 5, 6, 7, 14].map(function (v) { return [v, v === 14 ? '2 weeks' : plural(v, 'day', 'days')]; })), f.days || '', 'daysSel',
       f.days ? 'From ' + dayName(f.date) + ' to ' + dayName(eatAddDays(f.date, f.days - 1)) : 'Days of food, from the date on the note.'))) +
-    card(field('Remark on the note', 'nrm', '<input id="nrm" class="cyp-input" type="text" data-f="remark" value="' + esc(f.remark) + '">', 'For two weeks, for Chinika House…') +
-      field('Received by', 'nrc', '<input id="nrc" class="cyp-input" type="text" data-f="recv" value="' + esc(f.recv) + '">')) +
-    btn('Save the note', 'data-a="noteSave"', 'primary block') +
+    card(field(L('Remark on the note'), 'nrm', '<input id="nrm" class="cyp-input" type="text" data-f="remark" value="' + esc(f.remark) + '">', L('For two weeks, for Chinika House…')) +
+      field(L('Received by'), 'nrc', '<input id="nrc" class="cyp-input" type="text" data-f="recv" value="' + esc(f.recv) + '">')) +
+    btn(L('Save the note'), 'data-a="noteSave"', 'primary block') +
     (S.rd && S.rd.inbox && f.rdId === S.rd.id ? btn(f.dropAsk ? 'Press again to take this photo off the list' : 'Not a delivery note: take this photo off the list', 'data-a="inboxDrop"', 'danger') : '') +
-    (f.orig ? btn(f.offAsk ? 'Press again to remove note ' + esc(f.orig) : 'Remove this note', 'data-a="noteOff"', 'danger') : '');
+    (f.orig ? btn(f.offAsk ? L('Press again to remove note ') + esc(f.orig) : L('Remove this note'), 'data-a="noteOff"', 'danger') : '');
 };
 function endPill(it, s) {
   var f = S.f, n = f.nc[it.id] ? null : eatNum(f.q[it.id]), d = n == null || s.expected == null ? null : Math.round((n - s.expected) * 100) / 100;
@@ -2068,6 +2071,52 @@ A.inboxDrop = function () {
   if (S.sess.mode === 'delivery') { S.dv = { step: 'start' }; go('deliver'); } else go('deliveries');
   S.good = 'Photo taken off the list. It stays on Drive.'; render();
 };
+
+/* ===== beta 1.16: the language of the delivery note written by hand (Mauro, 30/11: English and Bemba, with the flag of Zambia) =====
+   Kept on the phone. The words in Bemba were written without a Bemba speaker: correct them here. */
+S.lang = KV.get('lang', 'en');
+var BEM = {
+  'Delivery notes': 'Ama delivery note',
+  'New delivery note': 'Delivery note iipya',
+  'See the photo of the note': 'Moneni icikope ca delivery note',
+  'Note number (the red number)': 'Inambala ya delivery note (inambala iyakashika)',
+  'Date on the note': 'Ubushiku pa delivery note',
+  'Who is the note for?': 'Ku ncende nshi?',
+  'Centre': 'Incende',
+  'Choose': 'Saleni',
+  'What is on the note': 'Ifyalembwa pa delivery note',
+  'A part for another place': 'Ifyakulya fimo fya ncende imbi',
+  'When the note says, for example, "02 chickens for Chinika House". The quantities above stay the whole note.': 'Ica kumwenako: "02 chickens for Chinika House". Pa muulu lembeni ubwingi bwonse ubwa delivery note.',
+  'Place': 'Incende',
+  'Food of the part': 'Ifyakulya',
+  'Quantity of the part': 'Ubwingi',
+  'Add the part': 'Lundako',
+  'Remark on the note': 'Ifyalembwa fimbi pa delivery note',
+  'For two weeks, for Chinika House…': 'Ica kumwenako: fya milungu ibili, fya Chinika House…',
+  'Received by': 'Uwapokelele',
+  'Save the note': 'Sungeni delivery note',
+  'Remove this note': 'Fumyapo delivery note',
+  'Press again to remove note ': 'Tinikeni nakabili ukufumyapo note ',
+  'Write the note number: the red number on the note.': 'Lembeni inambala ya delivery note: inambala iyakashika.',
+  'Check the date: it cannot be after today.': 'Moneni ubushiku: bufwile ukuba lelo nangu kale.',
+  'Choose who the note is for.': 'Saleni incende.',
+  'Write at least one quantity.': 'Lembeni ubwingi bwa cakulya cimo.',
+  'Press Save again to replace it.': 'Tinikeni Sungeni nakabili.',
+  ' is already saved': ' yalisungwa kale'
+};
+var BEMFOOD = { mm: 'Ubunga', chk: 'Inkoko', egg: 'Amani', fsh: 'Isabi', bea: 'Cilemba', prk: 'Inama ya nkumba', sau: 'Soseji', brd: 'Umukate' };
+function L(en) { return S.lang === 'bem' && BEM[en] ? BEM[en] : en; }
+function foodName(it) { return S.lang === 'bem' && BEMFOOD[it.id] ? BEMFOOD[it.id] + ' · ' + it.name : it.name; }
+/* the flag of Zambia: green, the orange eagle, and the red, black and orange stripes */
+function flagZM() {
+  return '<svg class="flag" viewBox="0 0 36 24" width="30" height="20" aria-hidden="true"><rect width="36" height="24" fill="#198A00"/>' +
+    '<rect x="24" y="9" width="4" height="15" fill="#DE2010"/><rect x="28" y="9" width="4" height="15" fill="#000"/><rect x="32" y="9" width="4" height="15" fill="#EF7D00"/>' +
+    '<path d="M25.5 4.2c1.6-.9 3.3-.3 4.3.6 1-.9 2.7-1.5 4.3-.6-1 .3-1.9 1-2.4 1.8l-1 .3-.9 1.6-.9-1.6-1-.3c-.5-.8-1.4-1.5-2.4-1.8z" fill="#EF7D00"/></svg>';
+}
+function langCard() {
+  return '<div class="langpick">' + choice('', [{ l: 'English', on: S.lang !== 'bem', at: 'data-a="lang" data-v="en" lang="en"' }, { l: flagZM() + 'Icibemba', on: S.lang === 'bem', at: 'data-a="lang" data-v="bem" lang="bem"' }], { name: 'lang', cols: 2, aria: 'Language' }) + '</div>';
+}
+A.lang = function (el) { S.lang = el.getAttribute('data-v') === 'bem' ? 'bem' : 'en'; KV.set('lang', S.lang); S.notice = ''; S.keepScroll = true; render(); };
 /* deliveries */
 A.photo = function (el) {
   var f = el.files && el.files[0]; if (!f) return;
@@ -2405,15 +2454,15 @@ A.noteCentre = function (el) { S.f.centre = el.getAttribute('data-id'); S.keepSc
 A.noteCentreSel = function (el) { S.f.centre = el.value; S.keepScroll = true; render(); };
 A.noteSave = function () {
   var f = S.f, db = view(), no = eatNoteNo(f.no), q = {}, any = false;
-  if (!no) { S.notice = 'Write the note number: the red number on the note.'; return render(); }
-  if (!eatIsDate(f.date) || f.date > todayStr()) { S.notice = 'Check the date: it cannot be after today.'; return render(); }
+  if (!no) { S.notice = L('Write the note number: the red number on the note.'); return render(); }
+  if (!eatIsDate(f.date) || f.date > todayStr()) { S.notice = L('Check the date: it cannot be after today.'); return render(); }
   var dl = S.sess.mode === 'delivery';
-  if (!eatCentre(db, f.centre)) { S.notice = 'Choose who the note is for.'; return render(); }
+  if (!eatCentre(db, f.centre)) { S.notice = L('Choose who the note is for.'); return render(); }
   for (var k in f.q) { var n = eatNum(f.q[k]); if (n != null && n > 0) { q[k] = n; any = true; } }
-  if (!any) { S.notice = 'Write at least one quantity.'; return render(); }
+  if (!any) { S.notice = L('Write at least one quantity.'); return render(); }
   if (!dl && !f.days && !f.daysOk) { f.daysOk = true; S.notice = 'How long should this delivery last? Choose the days, or press Save again to leave it empty.'; return render(); }
   var other = eatNote(db, no);
-  if (other && no !== f.orig && f.dupOk !== no) { f.dupOk = no; S.notice = 'Note ' + no + ' is already saved (' + centreName(other.centre) + ', ' + dayName(other.date) + '). Press Save again to replace it.'; return render(); }
+  if (other && no !== f.orig && f.dupOk !== no) { f.dupOk = no; S.notice = 'Note ' + no + L(' is already saved') + ' (' + centreName(other.centre) + ', ' + dayName(other.date) + '). ' + L('Press Save again to replace it.'); return render(); }
   /* a new number for the same paper note: the old number is removed */
   if (f.orig && f.orig !== no) { var old = eatNote(db, f.orig); if (old) queueNote(old.centre, old.date, { no: old.data.no, q: old.data.q, days: old.data.days, remark: old.data.remark, recv: old.data.recv, off: true }); }
   queueNote(f.centre, f.date, { no: no, q: q, parts: (f.parts || []).filter(function (pt) { return pt.to !== f.centre; }), days: f.days || null, remark: (f.remark || '').trim(), recv: (f.recv || '').trim(), photo: f.photo || '' });
