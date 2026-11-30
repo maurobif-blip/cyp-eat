@@ -1154,23 +1154,32 @@ function readerPrompt_(db) {
 /* beta 1.19: two readers, measured on the notes already saved (readerTestFast, readerTestGood, 30/11/2026).
    FAST: Flash-Lite, 2 to 25 seconds; on 7 saved notes it read every number and place, but 2 to 3 notes had a wrong quantity (3 bags of
    mealie meal read as 63 of beans or pork, 6 trays of eggs as 36). GOOD: Flash 3.5 with the photo at high resolution read the mealie meal
-   right, but on the free key it takes about 4 minutes, and the newer Flash models answer "high demand". So a person who waits gets FAST,
+   right once in 238 seconds and, at high resolution, read it as bread in 20 seconds; the newer Flash models answered "high demand". So a person who waits gets FAST,
    and the photos to check are read again by GOOD in the background (readInbox, every 10 minutes), before the office opens them.
    With a paid key, readerCfg = good in the script properties gives GOOD to everyone. Both get the last note numbers of each booklet. */
 var READ_FAST = { name: 'fast', models: ['gemini-flash-lite-latest', 'gemini-flash-latest'], high: false, prior: true };
-var READ_GOOD = { name: 'good', models: ['gemini-3.5-flash', 'gemini-3.8-flash', 'gemini-flash-latest'], high: true, prior: true };
+var READ_GOOD = { name: 'good', models: ['gemini-3.5-flash', 'gemini-3.8-flash', 'gemini-flash-latest'], high: false, prior: true };
 function readCfg_() { return props_().getProperty('readerCfg') === 'good' ? READ_GOOD : READ_FAST; }
-/* the red numbers of the last notes saved before a time, one for each booklet (numbers less than 50 apart are one booklet) */
-function lastNos_(db, before, skip) {
-  var list = db.entries.filter(function (e) { return e.type === 'note' && !e.del && e.data && e.data.no && (!before || e.at < before) && e.data.no !== skip; })
-    .map(function (e) { return Number(e.data.no); }).sort(function (a, b) { return b - a; }), out = [];
-  list.forEach(function (n) { if (!out.some(function (m) { return Math.abs(m - n) < 50; })) out.push(n); });
-  return out.slice(0, 6);
+/* the booklets in use before a time (numbers less than 50 apart are one booklet): the last number saved and the food its notes carry.
+   Each booklet is kept for one kind of food (the 283xx notes are mealie meal only), so this tells the reader what the item on a new note
+   of that booklet most likely is (30/11/2026: Flash-Lite read 3 bags of mealie meal on note 28317 as 63 of beans, and as pork). */
+function booklets_(db, before, skip) {
+  var notes = db.entries.filter(function (e) { return e.type === 'note' && !e.del && e.data && e.data.no && !e.data.off && (!before || e.at < before) && e.data.no !== skip; })
+    .sort(function (a, b) { return Number(b.data.no) - Number(a.data.no); }), out = [];
+  notes.forEach(function (e) {
+    var n = Number(e.data.no), bk = out.filter(function (x) { return Math.abs(x.last - n) < 50; })[0];
+    if (!bk) { if (out.length >= 8) return; bk = { last: n, n: 0, items: {} }; out.push(bk); }
+    bk.n++; for (var k in e.data.q) bk.items[k] = (bk.items[k] || 0) + 1;
+  });
+  return out.map(function (bk) {
+    var ids = Object.keys(bk.items).filter(function (k) { return bk.items[k] * 10 >= bk.n * 3; }).sort(function (a, b) { return bk.items[b] - bk.items[a]; });
+    return bk.last + (ids.length ? ' (' + ids.map(function (k) { var it = eatItem(db, k); return it ? it.name : k; }).join(', ') + ')' : '');
+  });
 }
 function readCall_(img, db, cfg, before, skip) {
   var key = props_().getProperty('geminiKey'); if (!key) return { ok: false, error: 'no_reader' };
-  var text = readerPrompt_(db), nos = cfg.prior ? lastNos_(db, before, skip) : [];
-  if (nos.length) text += ' The red numbers of the last notes saved, one for each booklet, are: ' + nos.join(', ') + '. A new note usually has a number a little after one of these: read each digit carefully, and if a digit is not clear, the number close to these is the right one.';
+  var text = readerPrompt_(db), bks = cfg.prior ? booklets_(db, before, skip) : [];
+  if (bks.length) text += ' The booklets in use, each with the last note number saved and the food its notes carry: ' + bks.join('; ') + '. A new note usually has a number a little after one of these and carries the same food as the other notes of its booklet. Read each digit and each item carefully; where the writing is not clear, take the number and the food of its booklet.';
   var part = { inline_data: { mime_type: 'image/jpeg', data: img } }, gc = { responseMimeType: 'application/json' };
   if (cfg.high) gc.mediaResolution = 'MEDIA_RESOLUTION_HIGH';
   var body = { contents: [{ parts: [{ text: text }, part] }], generationConfig: gc }, last = '', t0 = Date.now();
