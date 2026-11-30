@@ -1176,6 +1176,21 @@ function booklets_(db, before, skip) {
     return bk.last + (ids.length ? ' (' + ids.map(function (k) { var it = eatItem(db, k); return it ? it.name : k; }).join(', ') + ')' : '');
   });
 }
+/* a booklet kept for one food (every one of at least 3 saved notes near its number has only that food): a reading of one other food on a
+   note of that booklet takes the food of the booklet, and the remark says so; the office checks the form as always. 30/11/2026: on note
+   28317 (a mealie meal booklet) Flash-Lite read the 3 bags right but called them pork, in 3 readings out of 3. */
+function bookletFood_(n, db, before, skip) {
+  var no = Number(n.no), ids = Object.keys(n.q || {}); if (!no || ids.length !== 1) return n;
+  var near = db.entries.filter(function (e) { return e.type === 'note' && !e.del && e.data && e.data.no && !e.data.off && (!before || e.at < before) && e.data.no !== skip && Math.abs(Number(e.data.no) - no) < 50; });
+  if (near.length < 3) return n;
+  var only = null;
+  for (var i = 0; i < near.length; i++) { var k = Object.keys(near[i].data.q || {}); if (k.length !== 1 || (only && k[0] !== only)) return n; only = k[0]; }
+  if (!only || only === ids[0] || !eatItem(db, only)) return n;
+  var q = {}; q[only] = n.q[ids[0]];
+  var was = eatItem(db, ids[0]), it = eatItem(db, only);
+  n.q = q; n.remark = eatText((n.remark ? n.remark + ' · ' : '') + 'Read as ' + (was ? was.name : ids[0]) + '; this booklet carries only ' + it.name + ': check the food.', 200);
+  return n;
+}
 function readCall_(img, db, cfg, before, skip) {
   var key = props_().getProperty('geminiKey'); if (!key) return { ok: false, error: 'no_reader' };
   var text = readerPrompt_(db), bks = cfg.prior ? booklets_(db, before, skip) : [];
@@ -1193,7 +1208,7 @@ function readCall_(img, db, cfg, before, skip) {
     var out = JSON.parse(res.getContentText()), parts = (((out.candidates || [])[0] || {}).content || {}).parts || [], tx = '';
     for (var j = 0; j < parts.length; j++) if (parts[j].text && !parts[j].thought) tx += parts[j].text;
     var r; try { r = JSON.parse(tx.replace(/^\s*```(?:json)?/, '').replace(/```\s*$/, '')); } catch (e) { return { ok: false, error: 'reader', detail: 'not json' }; }
-    var notes = (r.notes || (r.note_number !== undefined ? [r] : [])).map(function (n) { return readOne_(n, db); });
+    var notes = (r.notes || (r.note_number !== undefined ? [r] : [])).map(function (n) { return bookletFood_(readOne_(n, db), db, before, skip); });
     return { ok: true, notes: notes, model: cfg.models[i], ms: Date.now() - t0 };
   }
   return { ok: false, error: 'reader', detail: last };
