@@ -1,6 +1,6 @@
 /* CYP EAT: the rules. The same text runs in the Google script (shared database), in the app (to show a change at once)
    and in the tests. Plain ES5 so it runs everywhere. */
-var EAT_VERSION = 'beta 1.14';
+var EAT_VERSION = 'beta 1.15';
 var EAT_MEALS = ['Breakfast', 'Lunch', 'Dinner'];
 /* the meals a centre can have now (20/11: breakfast is left out for now; old breakfast counts are still read) */
 var EAT_MEALS_ON = ['Lunch', 'Dinner'];
@@ -920,6 +920,25 @@ function eatHandle(req, store) {
   var dirty = upgraded;
   if (s.fails[mode] || s.lock[mode]) { s.fails[mode] = 0; s.lock[mode] = ''; dirty = true; }
   if (a === 'login') { if (dirty) store.save(db, null); return { ok: true, now: now }; }
+  /* beta 1.15 (Mauro, 30/11: an old phone with poor internet; the person who takes the pictures must have nothing else to do). A phone keeps
+     each picture and sends it when there is internet (photo_put): it is only saved, in the photos to check. The office opens the next photo
+     to check (inbox_read: the photo reader reads it then, once), saves the note with the usual form, and the photo leaves the list (inbox_done).
+     Nothing is written in the database here: the note is saved by the usual sync. */
+  if (a === 'photo_put' || a === 'inbox_list' || a === 'inbox_read' || a === 'inbox_done') {
+    if (mode === 'entry') return { ok: false, error: 'rights' };
+    if (!store.inbox) return { ok: false, error: 'no_inbox' };
+    try {
+      if (a === 'photo_put') {
+        var pid = String(req.id || ''), pim = String(req.image || ''), pat = String(req.at || '');
+        if (!/^[A-Za-z0-9]{6,40}$/.test(pid)) return { ok: false, error: 'id' };
+        if (!pim || pim.length > 6000000 || !/^[A-Za-z0-9+\/=]+$/.test(pim)) return { ok: false, error: 'image' };
+        return store.inbox.put(pid, pim, /^\d{4}-\d\d-\d\dT[\d:.]+Z$/.test(pat) && pat <= now ? pat : now);
+      }
+      if (a === 'inbox_list') return { ok: true, items: store.inbox.list() };
+      if (a === 'inbox_read') return store.inbox.read(String(req.photo || ''), db);
+      return store.inbox.done(String(req.photo || ''), !!req.discard);
+    } catch (errI) { return { ok: false, error: 'inbox', detail: String(errI).slice(0, 200) }; }
+  }
   /* the photo of a delivery note: saved on Drive and read by the photo reader; nothing is written in the database here */
   if (a === 'read') {
     if (req.kind === 'plan' ? mode === 'delivery' : mode === 'entry') return { ok: false, error: 'rights' };
@@ -1097,6 +1116,7 @@ function store_() {
     setReaderKey: function (v) { if (v) props_().setProperty('geminiKey', v); else props_().deleteProperty('geminiKey'); },
     read: readNote_,
     readPlan: readPlan_,
+    inbox: inbox_,
     backupInfo: backupInfo_,
     save: function (db, info) {
       var text = JSON.stringify(db), id = P.getProperty('dbId'), f = folder_();
@@ -1131,10 +1151,11 @@ function readerPrompt_(db) {
     'Halves and quarters as 0.5 and 0.25. Dates are written day/month/year; the year is 20' + new Date().getFullYear().toString().slice(2) + ' if not written. ' +
     'If a note is empty, cut, or its number or quantities cannot be read, set its "readable" to false. If the photo shows no delivery note, return {"notes": []}.';
 }
-function readNote_(img, db) {
+/* have: the id of the photo when it is already on Drive (a photo to check): it is not saved again */
+function readNote_(img, db, have) {
   var key = props_().getProperty('geminiKey'); if (!key) return { ok: false, error: 'no_reader' };
   var name = 'delivery-' + Utilities.formatDate(new Date(), 'Africa/Lusaka', 'yyyy-MM-dd_HHmmss') + '.jpg';
-  var file = photoFolder_().createFile(Utilities.newBlob(Utilities.base64Decode(img), 'image/jpeg', name));
+  var file = have ? { getId: function () { return have; } } : photoFolder_().createFile(Utilities.newBlob(Utilities.base64Decode(img), 'image/jpeg', name));
   var body = { contents: [{ parts: [{ text: readerPrompt_(db) }, { inline_data: { mime_type: 'image/jpeg', data: img } }] }], generationConfig: { responseMimeType: 'application/json' } };
   /* Flash-Lite reads a photo in about 10 seconds. Flash takes one to two minutes on the free key (20/11/2026): it is used only
      if the Flash-Lite name stops existing. A note Flash-Lite cannot read is photographed again: that is faster than waiting. */
@@ -1154,6 +1175,54 @@ function readNote_(img, db) {
   if (!best) return { ok: false, error: 'reader', detail: last, photo: file.getId() };
   return { ok: true, photo: file.getId(), reads: best.notes, read: best.notes[0] || { clear: false, no: '', date: '', centre: '', q: {} }, model: best.model };
 }
+/* ===== beta 1.15: the photos to check. A phone sends a picture of a delivery note and nothing else: it is saved in its own folder.
+   The office opens it, the photo reader reads it then (once: what it read is kept in the description of the file), and when the note
+   is saved the photo moves to the folder of the delivery photos. A photo that is not a note is marked and moved too: nothing is deleted. ===== */
+var INBOX_DIR = 'CYP EAT photos to check';
+function inboxFolder_() {
+  var P = props_(), id = P.getProperty('inboxDir');
+  if (id) { try { return DriveApp.getFolderById(id); } catch (e) {} }
+  var f = folder_(), it = f.getFoldersByName(INBOX_DIR), d = it.hasNext() ? it.next() : f.createFolder(INBOX_DIR);
+  P.setProperty('inboxDir', d.getId()); return d;
+}
+function inboxMeta_(f) { try { return JSON.parse(f.getDescription() || '{}') || {}; } catch (e) { return {}; } }
+/* only a file that is in the folder of the photos to check */
+function inboxFile_(id) {
+  if (!/^[A-Za-z0-9_-]{10,80}$/.test(id)) return null;
+  var f = DriveApp.getFileById(id), ps = f.getParents(), want = inboxFolder_().getId();
+  while (ps.hasNext()) if (ps.next().getId() === want) return f;
+  return null;
+}
+var inbox_ = {
+  /* the same picture sent twice (the phone did not get the answer) is kept once */
+  put: function (id, img, at) {
+    var name = 'photo-' + id + '.jpg', a = inboxFolder_().getFilesByName(name); if (a.hasNext()) return { ok: true, photo: a.next().getId(), again: true };
+    var b = photoFolder_().getFilesByName(name); if (b.hasNext()) return { ok: true, photo: b.next().getId(), again: true };
+    var f = inboxFolder_().createFile(Utilities.newBlob(Utilities.base64Decode(img), 'image/jpeg', name));
+    f.setDescription(JSON.stringify({ at: at }));
+    return { ok: true, photo: f.getId() };
+  },
+  list: function () {
+    var it = inboxFolder_().getFiles(), out = [];
+    while (it.hasNext()) { var f = it.next(), m = inboxMeta_(f); out.push({ photo: f.getId(), at: m.at || f.getDateCreated().toISOString() }); }
+    out.sort(function (x, y) { return x.at < y.at ? -1 : (x.at > y.at ? 1 : 0); });
+    return out;
+  },
+  read: function (id, db) {
+    var f = inboxFile_(id); if (!f) return { ok: false, error: 'nofile' };
+    var img = Utilities.base64Encode(f.getBlob().getBytes()), m = inboxMeta_(f), why = '';
+    if (!m.reads) {
+      var r = readerOn_() ? readNote_(img, db, id) : { ok: false, error: 'no_reader' };
+      if (r.ok) { m.reads = r.reads || []; try { f.setDescription(JSON.stringify(m)); } catch (e) {} } else why = r.error || 'reader';
+    }
+    return { ok: true, photo: id, image: img, at: m.at || '', reads: m.reads || [], why: why };
+  },
+  done: function (id, discard) {
+    var f = inboxFile_(id); if (!f) return { ok: true, gone: true };
+    if (discard) { var m = inboxMeta_(f); m.discarded = true; try { f.setDescription(JSON.stringify(m)); } catch (e) {} }
+    f.moveTo(photoFolder_()); return { ok: true };
+  }
+};
 /* the photo of the plan of the week a kitchen writes on paper ("Weekly food quantities"), saved on Drive and read by Gemini.
    Sapa is supper: the dinner. Every number changes from week to week. */
 function readPlanPrompt_(db) {
@@ -1230,7 +1299,8 @@ function doPost(e) {
     var req = JSON.parse(e.postData.contents);
     /* one phone at a time, so two saves never overwrite each other */
     /* reading a photo takes several seconds and writes nothing in the database: it does not wait for the others */
-    if (req.action !== 'hello' && req.action !== 'read') { lock = LockService.getScriptLock(); lock.waitLock(25000); }
+    /* beta 1.15: the photos to check are files on Drive, not the database: they do not wait either */
+    if (['hello', 'read', 'photo_put', 'inbox_list', 'inbox_read', 'inbox_done'].indexOf(req.action) < 0) { lock = LockService.getScriptLock(); lock.waitLock(25000); }
     return reply_(eatHandle(req, store_()));
   } catch (err) { return reply_({ ok: false, error: 'server', detail: String(err) }); }
   finally { if (lock) { try { lock.releaseLock(); } catch (x) {} } }
