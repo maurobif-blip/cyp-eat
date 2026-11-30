@@ -115,7 +115,23 @@ p .dg { width: 12px; height: 12px; vertical-align: -1px; font-size: 0; }
    the fold: it cannot be missed (WCAG 2.2, 2.5.8 asks 24 px, 2.5.5 asks 44 px; this is the whole width and half the height) */
 .snap { display: grid; gap: var(--space-4); }
 .snap-btn { min-height: 46vh; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: var(--space-4); font-size: 1.5rem; line-height: 1.2; white-space: normal; text-align: center; border-radius: var(--space-4); }
-.snap-btn svg { width: 96px; height: 96px; }
+.snap-btn svg { width: 140px; height: 140px; }
+/* beta 1.18: for hands that move with difficulty, the button takes most of the screen and ignores taps while it works */
+.snap-btn { min-height: 42vh; font-size: 2rem; }
+/* the second choice: big too, well apart from the first */
+.cyp-btn--snap-hand { min-height: 18vh; margin-top: var(--space-4); font-size: 1.5rem; flex-direction: column; gap: var(--space-2); white-space: normal; }
+.cyp-btn--snap-hand svg { width: 64px; height: 64px; }
+.snap-btn.is-busy { pointer-events: none; opacity: .75; }
+.snap-btn.is-busy svg { animation: snapspin 1.2s linear infinite; }
+@keyframes snapspin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .snap-btn.is-busy svg { animation: none; } }
+.snap-last { position: relative; justify-self: center; }
+.snap-last img { display: block; max-height: 15vh; max-width: 100%; border-radius: var(--radius-2, 8px); border: 4px solid var(--ok); }
+.snap-last svg { position: absolute; right: -14px; bottom: -10px; width: 52px; height: 52px; color: #fff; fill: var(--ok); stroke: #fff; }
+.snap-marks { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-2); }
+.snap-mark svg { width: 40px; height: 40px; }
+.snap-mark.is-sent { color: var(--ok); }
+.snap-mark.is-wait { color: var(--muted, #666); }
 .snap-st { margin: 0; display: flex; align-items: center; justify-content: center; gap: var(--space-2); font-size: 1.375rem; font-weight: 700; }
 .snap-ok { color: var(--ok); }
 .snap-ok svg { width: 40px; height: 40px; }
@@ -233,6 +249,7 @@ var IC = {
   wifioff: '<path d="M12 20h.01"/><path d="M8.5 16.429a5 5 0 0 1 7 0"/><path d="M5 12.859a10 10 0 0 1 5.17-2.69"/><path d="M19 12.859a10 10 0 0 0-2.007-1.523"/><path d="M2 8.82a15 15 0 0 1 4.177-2.643"/><path d="M22 8.82a15 15 0 0 0-11.288-3.764"/><path d="m2 2 20 20"/>',
   sync: '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>',
   okc: '<circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/>',
+  clock: '<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>',
   info: '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/>',
   alert: '<path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/>'
 };
@@ -462,10 +479,11 @@ function fixedMeals() { return centreMeals().filter(function (m) { return countM
 /* the main pages, then More: the tools that are not a page (Comment, Change, Sign out) */
 function navItems() {
   var m = S.sess.mode;
-  return (m === 'admin' ? [['overview', 'Overview', 'chart'], ['settings', 'Settings', 'gear']] : (m === 'delivery' ? [['snap', 'Pictures', 'camera'], ['deliver', 'Notes', 'truck']] : [['people', 'Portions', 'people'], ['today', 'Daily', 'food'], ['week', 'Weekly', 'week']]));
+  return (m === 'admin' ? [['overview', 'Overview', 'chart'], ['settings', 'Settings', 'gear']] : (m === 'delivery' ? [] : [['people', 'Portions', 'people'], ['today', 'Daily', 'food'], ['week', 'Weekly', 'week']]));
 }
 function navOn() { var s = S.scr, m = S.sess.mode; if (m === 'admin') return s === 'settings' ? s : 'overview'; if (m === 'delivery') return s === 'snap' ? 'snap' : 'deliver'; return NAV[s]; }
 function navBar(wide) {
+  if (!navItems().length) return '';
   var on = navOn(), links = navItems().map(function (x) { return '<a href="#" class="navi' + (wide ? ' label-caps' : '') + '" data-a="go" data-to="' + x[0] + '"' + (x[0] === on ? ' aria-current="page"' : '') + '>' + (wide ? '' : ic(x[2])) + x[1] + '</a>'; }).join('');
   return wide ? '<nav class="cyp-nav" aria-label="Main">' + links + '</nav>' : '<nav class="cyp-tabbar cyp-tabbar--fixed" aria-label="Main">' + links + '</nav>';
 }
@@ -546,7 +564,8 @@ function deviceWord() { var k = installKind(); return k === 'ios' || k === 'andr
 function installHow() {
   var k = installKind();
   if (k === 'ios') return 'In Safari: tap <strong>Share</strong>, then <strong>Add to Home Screen</strong>.';
-  if (k === 'android') return 'In Chrome: tap the three dots at the top, then <strong>Install and create shortcut</strong> (on older phones: <strong>Install app</strong> or <strong>Add to Home screen</strong>). Not in the menu? Tap <strong>Share…</strong> and look for <strong>Add to Home screen</strong>.';
+  if (k === 'android' && /Firefox/.test(navigator.userAgent || '')) return 'In Firefox: tap the three dots, then <strong>Add app to Home screen</strong> (or <strong>Install</strong>). Nothing on the home screen after that? In the phone <strong>Settings</strong>, open <strong>Apps</strong>, then Firefox, and allow <strong>Home screen shortcuts</strong>.';
+  if (k === 'android') return 'In Chrome: tap the three dots at the top, then <strong>Install and create shortcut</strong> (on older phones: <strong>Install app</strong> or <strong>Add to Home screen</strong>). Not in the menu? Tap <strong>Share…</strong> and look for <strong>Add to Home screen</strong>. Nothing on the home screen after that? In the phone <strong>Settings</strong>, open <strong>Apps</strong>, then Chrome, and allow <strong>Home screen shortcuts</strong>.';
   if (k === 'firefox') return 'Firefox cannot install it. Open this page in Chrome or Edge.';
   if (k === 'safari') return 'In Safari: <strong>File</strong>, then <strong>Add to Dock</strong>.';
   return 'In Chrome or Edge: click the install icon at the right of the address bar, then <strong>Install</strong>.';
@@ -681,8 +700,8 @@ function mealSeg() {
 function draftKey() { return 'people|' + S.sess.centre + '|' + S.date + '|' + S.meal; }
 /* a centre that cooks for another group (Luigi for Holy Family) counts each group on its own */
 function centreGroups() { var c = eatCentre(view(), S.sess.centre); return c && c.groups ? c.groups : []; }
-function curCount() { return S.f.grp ? (S.f.g[S.f.grp] || 0) : S.f.n; }
-function setCount(v) { if (S.f.grp) S.f.g[S.f.grp] = v; else S.f.n = v; }
+function curCount() { return S.f.grp === STAFFG ? (S.f.staff || 0) : S.f.grp ? (S.f.g[S.f.grp] || 0) : S.f.n; }
+function setCount(v) { if (S.f.grp === STAFFG) S.f.staff = Math.min(200, v); else if (S.f.grp) S.f.g[S.f.grp] = v; else S.f.n = v; }
 function pData() { var d = { n: S.f.skip ? 0 : S.f.n }, gs = centreGroups(); if (!S.f.skip && S.f.pf && dayProteins().length > 1) { var pf = {}, a1 = false; dayProteins().forEach(function (id) { pf[id] = S.f.pf[id] || 0; if (pf[id]) a1 = true; }); if (a1) d.pf = pf; } if (gs.length) { d.g = {}; gs.forEach(function (k) { d.g[k] = S.f.skip ? 0 : (S.f.g[k] || 0); }); } if (S.f.skip) d.skip = true; else if (S.f.done) d.done = true; return d; }
 function samePeople(e, d) { if (!e) return false; if (e.data.n !== d.n || !!e.data.done !== !!d.done || !!e.data.skip !== !!d.skip) return false; var a = e.data.g || {}, b = d.g || {}; for (var k in b) if ((a[k] || 0) !== b[k]) return false; if (JSON.stringify(e.data.pf || {}) !== JSON.stringify(d.pf || {})) return false; return true; }
 function peopleLine(d) {
@@ -696,9 +715,30 @@ function savedState(p) { return !p ? 'none' : (p.data.skip ? 'skip' : (p.data.do
 function curState() { var saved = eatGet(view(), 'people', S.sess.centre, S.date, S.meal); return S.f.skip ? 'skip' : (S.f.done ? 'done' : (saved || S.pPend || eatPlates({ data: pData() }) ? 'count' : 'none')); }
 function peopleStatus() {
   var saved = eatGet(view(), 'people', S.sess.centre, S.date, S.meal), d = pData(), st = curState(), sv = S.pPend || !samePeople(saved, d) ? ' · saving…' : ' · saved';
+  return peopleStatus0(d, st, sv) + staffLine();
+}
+function peopleStatus0(d, st, sv) {
   if (st === 'none') return tag('danger', 'Not counted');
   if (st === 'skip') return tag('danger', 'Portions not counted' + sv);
   return tag(STPILL[st], STLAB[st] + ': ' + plural(eatPlates({ data: d }), 'portion', 'portions') + sv) + (centreGroups().length ? '<span class="small muted">' + peopleLine(d) + '</span>' : '');
+}
+/* beta 1.18 (Mauro, 30/11: the kitchen staff in the taps, not in a card apart): "Kitchen staff" is one more choice of who eats; the taps
+   on it go to the staff entry of the day (one number for the whole day, all meals), saved 1.5 seconds after the last tap like the plates */
+var STAFFG = '#staff';
+function grpName(k) { return k === STAFFG ? 'Kitchen staff' : k; }
+function staffLine() { var n = S.f.staff; return '<span class="small muted">Kitchen staff today: ' + (n == null ? 'not counted yet' : n + (S.sPend ? ' · saving…' : ' · saved')) + '</span>'; }
+function staffNow(c, d) { return S.sPend && S.sPend.c === c && S.sPend.d === d ? S.sPend.n : staffOf(view(), c, d); }
+function staffChanged(inc) {
+  if (inc) S.f.hist.push({ g: STAFFG, k: inc });
+  S.sPend = { c: S.sess.centre, d: S.date, n: S.f.staff || 0 };
+  clearTimeout(S.sTimer); S.sTimer = setTimeout(function () { staffFlush(); if (S.scr === 'people') bgRender(); }, 1500);
+  var c = document.getElementById('cnt'), st = document.getElementById('pst'), sb = document.querySelector('[data-a="grp"]:checked + span .num');
+  if (c) c.textContent = curCount(); if (st) st.innerHTML = peopleStatus(); if (sb) sb.textContent = curCount();
+}
+function staffFlush() {
+  clearTimeout(S.sTimer); S.sTimer = null;
+  var p = S.sPend; if (!p || !S.sess) return; S.sPend = null;
+  if (staffOf(view(), p.c, p.d) !== p.n) queue({ kind: 'entry', e: { type: 'staff', centre: p.c, date: p.d, meal: '', data: { n: p.n }, by: S.sess.nid || '', byName: myName() || 'Overview', at: nowIso() } });
 }
 SCREENS.people = function () {
   var db = view(), c = S.sess.centre, n = curCount(), gs = centreGroups(), st = curState();
@@ -708,11 +748,13 @@ SCREENS.people = function () {
   }).join('') + fixedMeals().map(function (m) { var pf = planOrFixed(db, c, S.date, m); return linkRow('', m, pf[0] + (pf[1] ? ' portions in the menu of the week' : ' portions every day') + ' · not counted' + (m === 'Dinner' && eatDinLeft(db, c) ? ' · eats the leftovers of lunch' : '') + ' · change it in the menu of the week', 'data-a="planGo"'); }).join('') +
     othersOf(db, c, S.date).map(function (x) { return linkRow('', 'For ' + esc(x.name), x.n + ' portions in the menu of the week · cooked here, not counted', 'data-a="planGo"'); }).join('') +
     (fixedMeals().length ? linkRow('clip', 'Other places cooked for here', 'Chinika, Ukubalula: write them in the menu of the week', 'data-a="planGo"') : '');
-  var grp = gs.length ? choice('', [''].concat(gs).map(function (k) { return { l: esc(k || centreName(c)) + ' <b class="num">' + (k ? (S.f.g[k] || 0) : S.f.n) + '</b>', on: (S.f.grp || '') === k, at: 'data-a="grp" data-g="' + esc(k) + '"' }; }), { aria: 'Who eats', name: 'grp' }) : '';
+  var stf = S.f.grp === STAFFG;
+  var grp = choice('', [''].concat(gs, [STAFFG]).map(function (k) { return { l: esc(k === STAFFG ? 'Kitchen staff' : (k || centreName(c))) + ' <b class="num">' + (k === STAFFG ? (S.f.staff || 0) : k ? (S.f.g[k] || 0) : S.f.n) + '</b>', on: (S.f.grp || '') === k, at: 'data-a="grp" data-g="' + esc(k) + '"' }; }), { aria: 'Who eats', name: 'grp' }) +
+    (stf ? small('Each tap is one person of the kitchen who eats here today. One number for the whole day. Ask every day.') : '');
   var pks = dayProteins(), pk = curProtein();
-  var prot = pks.length > 1 ? choice('Protein of the portions you count now', pks.map(function (id) { return { l: esc(protName(db, id)) + ' <b class="num" data-pfn="' + id + '">' + ((S.f.pf || {})[id] || 0) + '</b>', on: id === pk, at: 'data-a="prot" data-id="' + id + '"' }; }), { name: 'prot' }) + small('Out of one protein? Switch here and go on counting: each portion counts for the protein chosen.') : '';
+  var prot = pks.length > 1 && !stf ? choice('Protein of the portions you count now', pks.map(function (id) { return { l: esc(protName(db, id)) + ' <b class="num" data-pfn="' + id + '">' + ((S.f.pf || {})[id] || 0) + '</b>', on: id === pk, at: 'data-a="prot" data-id="' + id + '"' }; }), { name: 'prot' }) + small('Out of one protein? Switch here and go on counting: each portion counts for the protein chosen.') : '';
   return dayBar() + mealSeg() + grp + prot +
-    '<div class="tapbox"><button class="tap s-' + st + '" data-a="tap" aria-label="Add one portion' + (S.f.grp ? ' for ' + esc(S.f.grp) : '') + (pk && pks.length > 1 ? ', ' + esc(protName(db, pk).toLowerCase()) : '') + '"><span class="num big" id="cnt">' + n + '</span><span class="heading-2">' + (S.f.grp ? esc(S.f.grp) + ': +1' : (pk && pks.length > 1 ? esc(protName(db, pk)) + ': +1' : 'Tap: +1')) + '</span></button></div>' +
+    '<div class="tapbox"><button class="tap s-' + st + '" data-a="tap" aria-label="Add one ' + (stf ? 'person of the kitchen staff' : 'portion' + (S.f.grp ? ' for ' + esc(S.f.grp) : '')) + (pk && pks.length > 1 && !stf ? ', ' + esc(protName(db, pk).toLowerCase()) : '') + '"><span class="num big" id="cnt">' + n + '</span><span class="heading-2">' + (S.f.grp ? esc(grpName(S.f.grp)) + ': +1' : (pk && pks.length > 1 ? esc(protName(db, pk)) + ': +1' : 'Tap: +1')) + '</span></button></div>' +
     (countMeals().length < 2 ? '<p class="heading-3 center">' + S.meal + ' · ' + esc(centreName(c)) + '</p>' : '') +
     '<div class="pst" id="pst" aria-live="polite">' + peopleStatus() + '</div>' +
     '<div class="three">' + btn('+5', 'data-a="add" data-n="5"') + btn('+10', 'data-a="add" data-n="10"') + btn('Other', 'data-a="adding"') + '</div>' +
@@ -721,22 +763,14 @@ SCREENS.people = function () {
     (st === 'skip' ? banner('danger', 'The people were not counted for ' + S.meal.toLowerCase() + ' on ' + dayName(S.date) + '. A tap on the big button opens the count again.') : '') +
     (st === 'skip' ? '' : st === 'done' ? banner('ok', S.meal + ' is finished: ' + peopleLine(pData()) + '. A new tap opens the count again.') + (eatLeft(db, c) ? btn('Next: leftovers', 'data-a="go" data-to="after"', 'primary block') : '')
       : btn('Finish ' + S.meal.toLowerCase(), 'data-a="finish"', 'primary block', 'check')) +
-    (S.f.typing ? card(field('Number of portions in all' + (S.f.grp ? ' for ' + esc(S.f.grp) : ''), 'tn', '<input id="tn" class="cyp-input num" type="number" inputmode="numeric" min="0" value="' + n + '" data-f="tn" data-focus>') + btn('OK', 'data-a="typeOk"')) : btn('Type the number in all', 'data-a="typing"')) +
+    (S.f.typing ? card(field(stf ? 'Kitchen staff who ate today, in all' : 'Number of portions in all' + (S.f.grp ? ' for ' + esc(S.f.grp) : ''), 'tn', '<input id="tn" class="cyp-input num" type="number" inputmode="numeric" min="0" value="' + n + '" data-f="tn" data-focus>') + btn('OK', 'data-a="typeOk"')) : btn('Type the number in all', 'data-a="typing"')) +
     '<p class="small muted center">Every change is saved by itself. Press Finish when the meal is over.</p>' +
-    staffCard(db, c) +
     h2('All meals, ' + dayName(S.date)) + list(all) +
     /* at the bottom, in red: the meal was served but nobody counted */
     (st === 'skip' ? '' : (S.f.askSkip ? banner('danger', 'The count of ' + peopleLine(pData()) + ' will be removed.', 'alert') + '<div class="two">' + btn('Keep the count', 'data-a="noCountNo"') + btn('Yes, not counted', 'data-a="noCount"', 'danger') + '</div>'
       : btn('I didn\'t count the portions', 'data-a="noCount"', 'no')));
 };
 
-/* the kitchen staff who ate today (beta 1.6, Mauro 24/11: always ask how many eat at the kitchen); they count in the food a plate */
-function staffCard(db, c) {
-  var n = staffOf(db, c, S.date), v = S.f.staffN != null ? S.f.staffN : (n == null ? '' : String(n));
-  return card(h3('Kitchen staff who ate today') + '<p class="small muted">Ask every day how many of the kitchen eat here. They count in the food a portion.</p>' +
-    '<div class="inl"><input id="stn" class="cyp-input num" type="number" inputmode="numeric" min="0" max="200" aria-label="Kitchen staff who ate today" data-f="staffN" value="' + esc(v) + '">' + btn('Save', 'data-a="saveStaff"') + '</div>' +
-    (n == null ? small('Not written yet.') : small('Saved: ' + plural(n, 'person', 'people') + '.')));
-}
 /* beta 1.11 (Letizia, 26/11: "they have not enough of one protein and they complete with another, ex: fish and eggs"): with two proteins or more
    in the menu of the day, the person chooses the protein and counts; each change of the count goes to the protein chosen (pf) */
 function dayProteins() {
@@ -1053,7 +1087,7 @@ SCREENS.deliveries = function () {
 SCREENS.note = function () {
   var db = view(), f = S.f, t = todayStr(), dl = S.sess.mode === 'delivery', pl = places(db), stock = db.items.filter(function (it) { return it.stock; });
   var others = pl.filter(function (c) { return c.id !== f.centre; });
-  return backBtn(dl ? 'deliver' : 'deliveries', L('Delivery notes')) + (f.orig ? '' : langCard()) +
+  return (dl ? backBtn('snap', L('Back')) : backBtn('deliveries', L('Delivery notes'))) + (f.orig ? '' : langCard()) +
     title(f.orig ? 'Delivery note ' + esc(f.orig) : L('New delivery note')) + rdBox(f) +
     (f.photo && !(S.rd && f.rdId === S.rd.id) ? '<a class="cyp-btn" target="_blank" rel="noopener" href="https://drive.google.com/file/d/' + esc(f.photo) + '/view">' + ic('camera') + L('See the photo of the note') + '</a>' : '') +
     card(field(L('Note number (the red number)'), 'nno', '<input id="nno" class="cyp-input num" type="text" inputmode="numeric" autocomplete="off" data-f="no" value="' + esc(f.no) + '"' + (f.orig ? '' : ' data-focus') + '>') +
@@ -1841,9 +1875,9 @@ function enter(scr) {
     var dr = KV.get('draft', {})[draftKey()];
     e = eatGet(db, 'people', c, d, m);
     if (typeof dr === 'number') dr = { n: dr };
-    var keepGrp = S.f && S.f.grp && centreGroups().indexOf(S.f.grp) >= 0 ? S.f.grp : '';
+    var keepGrp = S.f && S.f.grp && (centreGroups().indexOf(S.f.grp) >= 0 || S.f.grp === STAFFG) ? S.f.grp : '';
     var src = dr || (e ? e.data : { n: 0 });
-    S.f = { n: src.n || 0, g: JSON.parse(JSON.stringify(src.g || {})), grp: keepGrp, hist: [], done: !!src.done, skip: !!src.skip, pf: JSON.parse(JSON.stringify(src.pf || {})), pk: S.f && S.f.pk ? S.f.pk : '' };
+    S.f = { n: src.n || 0, g: JSON.parse(JSON.stringify(src.g || {})), grp: keepGrp, hist: [], done: !!src.done, skip: !!src.skip, pf: JSON.parse(JSON.stringify(src.pf || {})), pk: S.f && S.f.pk ? S.f.pk : '', staff: staffNow(c, d) };
     if (dr && !samePeople(e, pData())) { S.pPend = { d: d, m: m, data: pData(), k: draftKey() }; clearTimeout(S.pTimer); S.pTimer = setTimeout(peopleFlush, 1500); }
   }
   if (scr === 'menu') {
@@ -1990,10 +2024,11 @@ function outState() {
     (OUT.lost ? banner('danger', plural(OUT.lost, 'picture was', 'pictures were') + ' not kept by this phone. Take ' + (OUT.lost === 1 ? 'it' : 'them') + ' again.', 'alert', btn('Close', 'data-a="outLostOk"')) : '');
 }
 SCREENS.snap = function () {
-  var just = S.snapOk && Date.now() - S.snapOk < 5000;
   return '<div class="snap">' +
-    '<label class="cyp-btn cyp-btn--primary snap-btn" for="cam">' + ic('camera') + '<span>Take a picture of the note</span></label>' +
-    (S.snapBusy ? '<p class="snap-st" role="status">Keeping the picture…</p>' : (just ? '<p class="snap-st snap-ok" role="status">' + ic('okc') + 'Picture kept</p>' : '')) +
+    '<label class="cyp-btn cyp-btn--primary snap-btn' + (S.snapBusy ? ' is-busy' : '') + '" for="cam" aria-label="Take a picture of the note">' + ic(S.snapBusy ? 'sync' : 'camera') + '<span>' + (S.snapBusy ? 'Wait…' : 'Picture') + '</span></label>' +
+    (S.snapBusy ? '<p class="snap-st" role="status">Keeping the picture…</p>' : (S.snapThumb ? '<div class="snap-last" role="status" aria-label="Picture kept"><img src="' + S.snapThumb + '" alt="">' + ic('okc') + '</div>' : '')) +
+    btn('Write the note by hand', 'data-a="dvHand"', 'block snap-hand', 'pen') +
+    snapMarks() +
     '<div class="snap-info" id="snapinfo">' + outState() + '</div>' +
     (isStandalone() ? '' : (S.installEvt ? btn('Put CYP EAT on this phone', 'data-a="install"', 'block', 'phone') : btn('Put CYP EAT on this phone', 'data-a="installOpen"', 'block', 'phone'))) + '</div>';
 };
@@ -2004,9 +2039,23 @@ A.snap = function (el) {
     try { el.value = ''; } catch (e) {}
     S.snapBusy = false;
     if (!url) { S.notice = 'This picture cannot be opened. Take the picture again.'; return render(); }
-    outAdd(url.split(',')[1], function () { S.snapOk = Date.now(); vibrate(); render(); setTimeout(function () { if (S.scr === 'snap') bgRender(); }, 5200); });
+    outAdd(url.split(',')[1], function () { S.snapOk = Date.now(); S.snapThumb = url; okSignal(); render(); });
   });
 };
+/* one symbol for each picture of today: a green tick when sent, a clock while it waits for internet (no reading needed) */
+function snapMarks() {
+  var t = todayStr(), today = OUT.day.d === t ? OUT.day.n : 0, wait = Math.min(OUT.list.length, today), sent = today - wait, h = '';
+  if (!today) return '';
+  for (var i = 0; i < Math.min(today, 24); i++) h += '<span class="snap-mark ' + (i < sent ? 'is-sent' : 'is-wait') + '">' + ic(i < sent ? 'okc' : 'clock') + '</span>';
+  return '<div class="snap-marks" aria-label="' + today + ' pictures today, ' + sent + ' sent">' + h + '</div>';
+}
+/* a short high sound and a long vibration: the picture is kept */
+function okSignal() {
+  try { if (navigator.vibrate) navigator.vibrate([90, 70, 90]); } catch (e) {}
+  try { var a = S.audio; if (!a) return; if (a.state === 'suspended') a.resume(); var o = a.createOscillator(), g = a.createGain(); o.type = 'sine'; o.frequency.value = 880; g.gain.setValueAtTime(0.2, a.currentTime); g.gain.exponentialRampToValueAtTime(0.001, a.currentTime + 0.35); o.connect(g); g.connect(a.destination); o.start(); o.stop(a.currentTime + 0.36); } catch (e) {}
+}
+/* the phone lets a page make a sound only after a touch: the sound is made ready at the first touch */
+document.addEventListener('pointerdown', function () { try { if (!S.audio) { var C = window.AudioContext || window.webkitAudioContext; if (C) S.audio = new C(); } else if (S.audio.state === 'suspended') S.audio.resume(); } catch (e) {} }, { passive: true });
 A.outLostOk = function () { OUT.lost = 0; KV.set('outlost', 0); render(); };
 /* ===== the photos to check: the office opens each photo, the photo reader fills the form, the person checks it with the picture and saves ===== */
 S.inboxEnd = KV.get('inboxend', []);
@@ -2312,6 +2361,7 @@ function fixMeal() { if (countMeals().indexOf(S.meal) < 0) S.meal = defaultMeal(
 A.meal = function (el) { peopleFlush(); S.meal = el.getAttribute('data-m'); enter(S.scr); S.keepScroll = true; render(); };
 /* people: every change is kept on the phone at once and saved 1.5 seconds after the last tap (or on leaving the screen) */
 function peopleChanged(inc) {
+  if (S.f.grp === STAFFG) { staffChanged(inc); return; }
   var wasSkip = S.f.skip || S.f.askSkip;
   S.f.done = false; S.f.skip = false; S.f.askSkip = false; /* a change after Finish, or after "not counted", opens the count again */
   if (inc) { S.f.hist.push({ g: S.f.grp || '', k: inc, p: curProtein() }); protAdd(inc); }
@@ -2325,6 +2375,7 @@ function peopleChanged(inc) {
   if (wasSkip) { S.keepScroll = true; render(); } /* the boxes of "not counted" go away */
 }
 function peopleFlush() {
+  staffFlush();
   clearTimeout(S.pTimer); S.pTimer = null;
   var p = S.pPend; if (!p || !S.sess) return; S.pPend = null;
   var saved = eatGet(view(), 'people', S.sess.centre, p.d, p.m);
@@ -2478,7 +2529,7 @@ A.noteSave = function () {
     /* back to the photos: the next note of the same picture, or the thank you */
     var v = S.dvBack; S.dvBack = null;
     if (v && v.reads) { v.saved.push(no); if (v.i + 1 < v.reads.length) { v.i++; v.sentence = readSentence(view(), v.reads[v.i]); S.dv = v; } else S.dv = { step: 'saved', nos: v.saved, unclear: v.unclear }; }
-    else S.dv = { step: 'saved', nos: [no], unclear: 0 };
+    else { S.dv = { step: 'start' }; go('snap'); S.good = 'Note ' + no + ' saved.'; okSignal(); return render(); }
     return go('deliver');
   }
   S.week = eatMonday(f.date); go('deliveries'); S.good = 'Note ' + no + ' saved.'; render();
@@ -2587,6 +2638,7 @@ function backTarget() {
   if (S.scr === 'name') return 'signin';
   /* the pages of the bar are the top: their back is the choice of the day (Enter data), not the page seen before */
   if (navItems().some(function (x) { return x[0] === S.scr; })) return S.sess.mode === 'entry' ? 'day' : '';
+  if (S.sess.mode === 'delivery' && S.scr === 'snap') return '';
   var h = (S.hist || []).filter(function (x) { return x !== S.scr && SCREENS[x] && ['pin', 'signin', 'name', 'centre'].indexOf(x) < 0; });
   if (h.length) return h[h.length - 1];
   if (S.sess.mode === 'entry' && DAYSCR[S.scr]) return 'day';
