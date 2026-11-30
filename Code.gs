@@ -1142,13 +1142,13 @@ function readerPrompt_(db) {
     'The note has a printed red number, a date, the place the food goes to, lines with a quantity and an item, and "received by". ' +
     'The photo often shows the booklet open, with two notes side by side: read every note in the photo. ' +
     'Return only this JSON: {"notes": [{"readable": true or false, "note_number": "the digits of the red number, or empty", "date": "YYYY-MM-DD, or empty", ' +
-    '"place": "the place the food goes to (after M/s): one of ' + places + ', or the name as written", "items": [{"item": "item id", "quantity": number}], ' +
-    '"for_others": [{"place": "the other place", "items": [{"item": "item id", "quantity": number}]}], ' +
+    '"place": "the place the food goes to (after M/s): one of ' + places + ', or the name as written", "items": [{"written": "the quantity exactly as written, digit by digit, for example 06", "item": "item id", "quantity": number}], ' +
+    '"for_others": [{"place": "the other place", "items": [{"written": "as written", "item": "item id", "quantity": number}]}], ' +
     '"received_by": "the name, or empty", "remark": "anything else written, short"}]}. ' +
     '"for_others": only when the note says that a part of the food is for another place, for example "02 chickens for Chinika House" written or circled on a note for Minsundu: ' +
     'then "items" keeps the whole quantity of the line (26 chickens) and "for_others" has the part (2 chickens for Chinika House). Otherwise leave it empty. ' +
     'Item ids: ' + items + '. Give each quantity in the unit in brackets: mealie meal in bags (packs or bags of mealie meal are bags), eggs in trays, chickens as whole chickens, pork and fish in kg. ' +
-    'Halves and quarters as 0.5 and 0.25. Dates are written day/month/year; the year is 20' + new Date().getFullYear().toString().slice(2) + ' if not written. ' +
+    'The clerk writes small quantities with a leading zero: 06 is six, 03 is three, 02 is two; the 0 is never another digit. Halves and quarters as 0.5 and 0.25. Dates are written day/month/year; the year is 20' + new Date().getFullYear().toString().slice(2) + ' if not written. ' +
     'If a note is empty, cut, or its number or quantities cannot be read, set its "readable" to false. If the photo shows no delivery note, return {"notes": []}.';
 }
 /* beta 1.19: two readers, measured on the notes already saved (readerTestFast, readerTestGood, 30/11/2026).
@@ -1306,6 +1306,11 @@ function installReader() {
   ScriptApp.newTrigger('readInbox').timeBased().everyMinutes(10).create();
   Logger.log('Done: the photos to check are read again by the better reader every 10 minutes.');
 }
+/* off (30/11/2026: on the free key the better reader is slow or busy, and it was not shown to read better): run stopReader() */
+function stopReader() {
+  ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === 'readInbox') ScriptApp.deleteTrigger(t); });
+  Logger.log('Done: the background reader is off.');
+}
 /* the photo of the plan of the week a kitchen writes on paper ("Weekly food quantities"), saved on Drive and read by Gemini.
    Sapa is supper: the dinner. Every number changes from week to week. */
 function readPlanPrompt_(db) {
@@ -1342,7 +1347,9 @@ function readPlan_(img, db) {
   return { ok: false, error: /^5\d\d /.test(last) ? 'reader_busy' : 'reader', detail: last, photo: file.getId() };
 }
 function placeId_(text, db) { return eatPlaceMatch(db, text); }
-function readItems_(list, db) { var q = {}; (list || []).forEach(function (x) { var it = eatItem(db, String(x.item || '')); var n = eatNum(x.quantity); if (it && n) q[it.id] = (q[it.id] || 0) + n; }); return q; }
+/* beta 1.19: the quantity as written on the paper wins when it is plain digits: the clerk writes "06 TRAYS EGGS", "03" bags, and
+   Flash-Lite turned the leading 0 into 3, 6 or 8 (36 and 86 trays of eggs, 63 bags, on the notes 29712 and 28317, 30/11/2026) */
+function readItems_(list, db) { var q = {}; (list || []).forEach(function (x) { var it = eatItem(db, String(x.item || '')), w = String(x.written == null ? '' : x.written).replace(/\s/g, ''); var n = /^\d{1,3}(\.\d+)?$/.test(w) ? Number(w) : eatNum(x.quantity); if (it && n) q[it.id] = (q[it.id] || 0) + n; }); return q; }
 function readOne_(r, db) {
   var centre = placeId_(r.place, db), q = readItems_(r.items, db), parts = [];
   /* a part for another place: only for items on the note, and not more than the note has */
