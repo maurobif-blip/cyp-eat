@@ -1,6 +1,6 @@
 /* CYP EAT: the rules. The same text runs in the Google script (shared database), in the app (to show a change at once)
    and in the tests. Plain ES5 so it runs everywhere. */
-var EAT_VERSION = 'beta 1.19';
+var EAT_VERSION = 'beta 1.21';
 var EAT_MEALS = ['Breakfast', 'Lunch', 'Dinner'];
 /* the meals a centre can have now (20/11: breakfast is left out for now; old breakfast counts are still read) */
 var EAT_MEALS_ON = ['Lunch', 'Dinner'];
@@ -389,7 +389,7 @@ function eatUnaccBig(unacc, cooked) { return !!unacc && Math.abs(unacc) > EAT_TO
 function eatAccount(db, centre, monday, today) {
   var cen = eatCentre(db, centre), meals = cen ? cen.meals : [], left = eatLeft(db, centre), sun = eatAddDays(monday, 6);
   var out = { centre: centre, days: [], plan: !!eatGet(db, 'plan', centre, monday, ''), past: 0, done: 0, part: 0, none: 0, skip: 0, absent: 0,
-    eaten: 0, eatenDays: 0, planP: 0, cooked: 0, cookedPlan: 0, cookedDays: 0, cookedOff: [], leftP: 0, unacc: 0, unaccDays: 0, staffMiss: 0, food: {}, missing: [], notes: 0, fridge: '', fridgeAbout: false, ended: sun < today };
+    eaten: 0, eatenDays: 0, planP: 0, eatenPl: 0, cooked: 0, cookedPlan: 0, cookedDays: 0, cookedOff: [], leftP: 0, unacc: 0, unaccDays: 0, staffMiss: 0, food: {}, missing: [], notes: 0, fridge: '', fridgeAbout: false, ended: sun < today };
   function fo(id) { return out.food[id] || (out.food[id] = { inn: 0, plan: 0, planDays: 0, out: 0, outDays: 0, use: 0, base: 0, expected: null, counted: undefined, diff: null, about: false }); }
   for (var i = 0; i < 7; i++) {
     var d = eatAddDays(monday, i), x = { date: d, st: 'future', eaten: null, plan: null, cooked: null, why: '', left: null, unacc: null };
@@ -405,7 +405,7 @@ function eatAccount(db, centre, monday, today) {
     else x.st = any ? 'part' : 'none';
     if (d < today || x.st === 'done') { out.past++; out[x.st === 'today' ? 'part' : x.st]++; }
     if (k.day) { x.plan = k.portions.plan; }
-    if (u.base != null && counted) { x.eaten = u.base; out.eaten += u.base; out.eatenDays++; if (x.plan) out.planP += x.plan; if (u.staff == null) out.staffMiss++; }
+    if (u.base != null && counted) { x.eaten = u.base; out.eaten += u.base; out.eatenDays++; if (x.plan) { out.planP += x.plan; out.eatenPl += u.base; } /* beta 1.21: the kitchen staff are counted in the plates like everyone: no day is short of a staff count */ }
     if (u.cookedP != null) { x.cooked = u.cookedP; x.why = u.cookedWhy || ''; out.cooked += u.cookedP; out.cookedDays++; if (x.plan) { out.cookedPlan += x.plan; if (x.plan !== u.cookedP) out.cookedOff.push({ date: d, cooked: u.cookedP, plan: x.plan, why: x.why }); } }
     if (u.remained != null) { x.left = u.leftPortions; out.leftP += u.leftPortions; }
     if (u.cookedP != null && u.remained != null && u.base != null) { x.unacc = u.cookedP - u.base - u.leftPortions; x.unaccBig = eatUnaccBig(x.unacc, u.cookedP); if (x.unacc) { out.unacc += x.unacc; out.unaccDays++; } }
