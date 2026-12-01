@@ -1079,7 +1079,7 @@ SCREENS.deliveries = function () {
     var ns = notes.filter(function (n) { return eatNoteHas(n, c.id); }); if (!ns.length) return; any = true;
     var tot = {}; ns.forEach(function (n) { var nq = eatNoteQ(n, c.id); for (var k in nq) tot[k] = (tot[k] || 0) + nq[k]; });
     out += h2(esc(shown(c.name))) + list(ns.map(function (n) {
-      return linkRow('truck', 'No. ' + esc(n.data.no) + ' · ' + dayName(n.date), esc(noteItems(db, eatNoteQ(n, c.id))) + (n.centre === c.id ? (n.data.parts ? ' · and ' + esc(partsText(db, n.data.parts)) : '') + ' · ' + esc(lastLine(n)) + (n.data.remark ? ' · ' + esc(n.data.remark) : '') : ' · part of the note for ' + esc(centreName(n.centre))),
+      return linkRow('truck', 'No. ' + esc(n.data.no) + ' · ' + dayName(n.date), esc(noteItems(db, eatNoteQ(n, c.id))) + (n.centre === c.id ? (n.data.parts ? ' · and ' + esc(partsText(db, n.data.parts)) : '') + (lastLine(n) ? ' · ' + esc(lastLine(n)) : '') + (n.data.remark ? ' · ' + esc(n.data.remark) : '') : ' · part of the note for ' + esc(centreName(n.centre))),
         'data-a="noteOpen" data-no="' + esc(n.data.no) + '"'); }).join('') +
       row('', 'Week', esc(noteItems(db, tot))));
   });
@@ -1103,7 +1103,7 @@ SCREENS.note = function () {
       field(L('Food of the part'), 'pit', '<select id="pit" class="cyp-input">' + stock.map(function (it) { return '<option value="' + it.id + '">' + esc(foodName(it)) + ' (' + esc(it.unit) + ')</option>'; }).join('') + '</select>') +
       field(L('Quantity of the part'), 'pqt', '<input id="pqt" class="cyp-input num" type="text" inputmode="decimal">') +
       btn(L('Add the part'), 'data-a="partAdd"')) +
-    (dl ? '' : card(selectField('How long should it last?', 'ndays', [['', 'Not written']].concat([1, 2, 3, 4, 5, 6, 7, 14].map(function (v) { return [v, v === 14 ? '2 weeks' : plural(v, 'day', 'days')]; })), f.days || '', 'daysSel',
+    (true ? '' : card(selectField('How long should it last?', 'ndays', [['', 'Not written']].concat([1, 2, 3, 4, 5, 6, 7, 14].map(function (v) { return [v, v === 14 ? '2 weeks' : plural(v, 'day', 'days')]; })), f.days || '', 'daysSel',
       f.days ? 'From ' + dayName(f.date) + ' to ' + dayName(eatAddDays(f.date, f.days - 1)) : 'Days of food, from the date on the note.'))) +
     card(field(L('Remark on the note'), 'nrm', '<input id="nrm" class="cyp-input" type="text" data-f="remark" value="' + esc(f.remark) + '">', L('For two weeks, for Chinika House…')) +
       field(L('Received by'), 'nrc', '<input id="nrc" class="cyp-input" type="text" data-f="recv" value="' + esc(f.recv) + '">')) +
@@ -1174,7 +1174,7 @@ SCREENS.startweek = countScreen;
 SCREENS.endweek = countScreen;
 
 /* ---------- the week of one centre: stock at the start, deliveries, stock at the end ---------- */
-function lastLine(n) { var d = n.data.days; return d ? 'for ' + plural(d, 'day', 'days') + (d > 1 ? ', to ' + dayName(eatNoteUntil(n)) : '') : 'how long: not written'; }
+function lastLine(n) { var d = n.data.days; return d ? 'for ' + plural(d, 'day', 'days') + (d > 1 ? ', to ' + dayName(eatNoteUntil(n)) : '') : ''; }
 /* the week of one centre: the deliveries (saved by the deliveries person), the stock at the end of the week, the balance */
 SCREENS.week = function () {
   var db = view(), c = S.sess.centre, mon = S.week, sun = eatAddDays(mon, 6), t = todayStr(), past = sun < t;
@@ -1801,7 +1801,11 @@ function usageCard(db, cs, mon, today, wide) {
       var u = eatDayUse(db, c.id, d), P = port[c.id]; if (u.base == null || u.skipped) continue;
       P.days++; P.eaten += u.base;
       if (u.cookedP != null && u.remained != null) { P.cooked += u.cookedP; P.left += u.leftPortions || 0; P.unacc += u.cookedP - u.base - (u.leftPortions || 0); }
-      for (var k in u.used) { var v = u.used[k], b = eatBaseOf(u, k); if (v == null || !(v > 0) || !(b > 0)) continue; var a = acc[c.id][k] = acc[c.id][k] || { v: 0, p: 0, d: 0 }; a.v += v; a.p += b; a.d++; foods[k] = 1; }
+      /* a day with two proteins and the portions of each not counted (Nkwazi 26/11: pork and chicken, Mauro 1/12): the portions that ate
+         each protein are not known, so neither protein counts that day */
+      var rel = Object.keys(u.used).filter(function (k) { var it = eatItem(db, k); return it && it.relish && u.used[k] > 0; });
+      for (var k in u.used) { var v = u.used[k], b = eatBaseOf(u, k); if (v == null || !(v > 0) || !(b > 0)) continue;
+        if (rel.length > 1 && rel.indexOf(k) >= 0 && b === u.base) continue; var a = acc[c.id][k] = acc[c.id][k] || { v: 0, p: 0, d: 0 }; a.v += v; a.p += b; a.d++; foods[k] = 1; }
     }
   });
   var ids = Object.keys(foods).filter(function (k) { return eatItem(db, k); }), shownCs = cs.filter(function (c) { return port[c.id].days; });
@@ -1823,7 +1827,7 @@ function usageCard(db, cs, mon, today, wide) {
   var cards = card(h3('Portions') + kv(shownCs.map(function (c) { var P = port[c.id]; return [esc(shown(c.name)), nf(Math.round(P.eaten / P.days)) + ' a day, ' + plural(P.days, 'day', 'days') + (P.cooked ? ' · ' + pct(P.left, P.cooked) + ' left · ' + pct(P.unacc, P.cooked) + ' not accounted' : '')]; }))) +
     ids.map(function (k) { return card(h3(esc(eatItem(db, k).name) + ' a portion') + kv(shownCs.filter(function (c) { return acc[c.id][k]; }).map(function (c) { return [esc(shown(c.name)), per(c, k)]; }))); }).join('');
   return h2('What the counts say') + (wide ? card(table(head, rows)) : cards) +
-    small('The 4 weeks up to ' + dayName(to) + '. A portion: the food taken out ÷ the portions that ate it, on the days with both counted (dinner and other places from the menu of the week when they are not counted). Portions left and not accounted: share of the portions cooked, on the days with the portions cooked and the leftovers written.');
+    small('The 4 weeks up to ' + dayName(to) + '. A portion: the food taken out ÷ the portions that ate it, on the days with both counted (a day with two proteins counts only when the portions of each are counted) (dinner and other places from the menu of the week when they are not counted). Portions left and not accounted: share of the portions cooked, on the days with the portions cooked and the leftovers written.');
 }
 SCREENS.overview = function () {
   var db = view(), cs = canteens(db), wide = WIDE.matches, t = todayStr(), mon = S.week;
@@ -2556,7 +2560,6 @@ A.noteSave = function () {
   if (!eatCentre(db, f.centre)) { S.notice = L('Choose who the note is for.'); return render(); }
   for (var k in f.q) { var n = eatNum(f.q[k]); if (n != null && n > 0) { q[k] = n; any = true; } }
   if (!any) { S.notice = L('Write at least one quantity.'); return render(); }
-  if (!dl && !f.days && !f.daysOk) { f.daysOk = true; S.notice = 'How long should this delivery last? Choose the days, or press Save again to leave it empty.'; return render(); }
   var other = eatNote(db, no);
   if (other && no !== f.orig && f.dupOk !== no) { f.dupOk = no; S.notice = 'Note ' + no + L(' is already saved') + ' (' + centreName(other.centre) + ', ' + dayName(other.date) + '). ' + L('Press Save again to replace it.'); return render(); }
   /* a new number for the same paper note: the old number is removed */
