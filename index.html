@@ -1086,7 +1086,7 @@ SCREENS.note = function () {
     card(field(L('Remark on the note'), 'nrm', '<input id="nrm" class="cyp-input" type="text" data-f="remark" value="' + esc(f.remark) + '">', L('For two weeks, for Chinika House…')) +
       field(L('Received by'), 'nrc', '<input id="nrc" class="cyp-input" type="text" data-f="recv" value="' + esc(f.recv) + '">')) +
     btn(L('Save the note'), 'data-a="noteSave"', 'primary block') +
-    (S.rd && S.rd.inbox && f.rdId === S.rd.id ? btn(f.dropAsk ? 'Press again to take this photo off the list' : 'Not a delivery note: take this photo off the list', 'data-a="inboxDrop"', 'danger') : '') +
+    (S.rd && S.rd.inbox && f.rdId === S.rd.id ? inboxDropBtn(f) : '') +
     (f.orig ? btn(f.offAsk ? L('Press again to remove note ') + esc(f.orig) : L('Remove this note'), 'data-a="noteOff"', 'danger') : '');
 };
 function endPill(it, s) {
@@ -2140,6 +2140,14 @@ A.inboxNext = function () {
     rdApply(rd);
   })['catch'](function () { S.inboxOpen = false; S.notice = 'The photo could not be opened. Try again.'; render(); });
 };
+/* beta 1.24 (comment of Mauro, 1/12: "quando c'è una foto da fare check, ma questa è una copia, dovrebbe esserci un opzione per
+   rimuoverla in quanto già uppata"): when the number on the form is a note already saved, the form says the photo is probably a copy and
+   the button to take it off the list says so */
+function inboxDropBtn(f) {
+  var no = String(f.no || '').trim(), o = no && no !== f.orig ? eatNote(view(), no) : null;
+  return (o ? banner('warn', 'Note ' + esc(no) + ' is already saved (' + esc(centreName(o.centre)) + ', ' + dayName(o.date) + '): this photo is probably a copy.') : '') +
+    btn(f.dropAsk ? 'Press again to take this photo off the list' : (o ? 'Already saved: take this photo off the list' : 'Not needed (a copy, or not a note): take this photo off the list'), 'data-a="inboxDrop"', 'danger');
+}
 A.inboxDrop = function () {
   var f = S.f, rd = S.rd; if (!rd || !rd.inbox || f.rdId !== rd.id) return;
   if (!f.dropAsk) { f.dropAsk = true; S.keepScroll = true; return render(); }
