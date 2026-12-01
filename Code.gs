@@ -1,6 +1,6 @@
 /* CYP EAT: the rules. The same text runs in the Google script (shared database), in the app (to show a change at once)
    and in the tests. Plain ES5 so it runs everywhere. */
-var EAT_VERSION = 'beta 1.22';
+var EAT_VERSION = 'beta 1.23';
 var EAT_MEALS = ['Breakfast', 'Lunch', 'Dinner'];
 /* the meals a centre can have now (20/11: breakfast is left out for now; old breakfast counts are still read) */
 var EAT_MEALS_ON = ['Lunch', 'Dinner'];
@@ -389,14 +389,13 @@ function eatUnaccBig(unacc, cooked) { return !!unacc && Math.abs(unacc) > EAT_TO
 function eatAccount(db, centre, monday, today) {
   var cen = eatCentre(db, centre), meals = cen ? cen.meals : [], left = eatLeft(db, centre), sun = eatAddDays(monday, 6);
   var out = { centre: centre, days: [], plan: !!eatGet(db, 'plan', centre, monday, ''), past: 0, done: 0, part: 0, none: 0, skip: 0, absent: 0,
-    eaten: 0, eatenDays: 0, planP: 0, eatenPl: 0, cooked: 0, cookedPlan: 0, cookedDays: 0, cookedOff: [], leftP: 0, unacc: 0, unaccDays: 0, staffMiss: 0, food: {}, missing: [], notes: 0, fridge: '', fridgeAbout: false, ended: sun < today };
+    eaten: 0, eatenDays: 0, planP: 0, cooked: 0, cookedPlan: 0, cookedDays: 0, cookedOff: [], leftP: 0, unacc: 0, unaccDays: 0, food: {}, missing: [], notes: 0, fridge: '', fridgeAbout: false, ended: sun < today };
   function fo(id) { return out.food[id] || (out.food[id] = { inn: 0, plan: 0, planDays: 0, out: 0, outDays: 0, use: 0, base: 0, expected: null, counted: undefined, diff: null, about: false }); }
   for (var i = 0; i < 7; i++) {
     var d = eatAddDays(monday, i), x = { date: d, st: 'future', eaten: null, plan: null, cooked: null, why: '', left: null, unacc: null };
     out.days.push(x); if (d > today) continue;
     var sk = eatGet(db, 'dskip', centre, d, ''), b = eatGet(db, 'dbefore', centre, d, ''), a = eatGet(db, 'dafter', centre, d, ''), dm = eatGet(db, 'dmenu', centre, d, '');
-    var counted = false, pskip = false;
-    for (var m = 0; m < meals.length; m++) { if (eatFixed(db, centre, meals[m]) != null) continue; var pe = eatGet(db, 'people', centre, d, meals[m]); if (pe && pe.data.skip) pskip = true; else if (pe && (pe.data.done || eatPlates(pe) > 0)) counted = true; }
+    var cs = eatCountedDay(db, centre, d), counted = cs.counted, pskip = cs.skip;
     var u = eatDayUse(db, centre, d), k = eatPlanCheck(db, centre, d), any = !!(dm || b || a || counted || pskip || (sk && (sk.data.menu || sk.data.before || sk.data.after)));
     if (sk && sk.data.on && sk.data.absent) x.st = 'absent';
     else if (sk && sk.data.on) x.st = 'skip';
@@ -405,10 +404,10 @@ function eatAccount(db, centre, monday, today) {
     else x.st = any ? 'part' : 'none';
     if (d < today || x.st === 'done') { out.past++; out[x.st === 'today' ? 'part' : x.st]++; }
     if (k.day) { x.plan = k.portions.plan; }
-    if (u.base != null && counted) { x.eaten = u.base; out.eaten += u.base; out.eatenDays++; if (x.plan) { out.planP += x.plan; out.eatenPl += u.base; } /* beta 1.21: the kitchen staff are counted in the plates like everyone: no day is short of a staff count */ }
+    if (u.base != null && counted) { x.eaten = u.base; out.eaten += u.base; out.eatenDays++; if (x.plan) out.planP += x.plan; }
     if (u.cookedP != null) { x.cooked = u.cookedP; x.why = u.cookedWhy || ''; out.cooked += u.cookedP; out.cookedDays++; if (x.plan) { out.cookedPlan += x.plan; if (x.plan !== u.cookedP) out.cookedOff.push({ date: d, cooked: u.cookedP, plan: x.plan, why: x.why }); } }
     if (u.remained != null) { x.left = u.leftPortions; out.leftP += u.leftPortions; }
-    if (u.cookedP != null && u.remained != null && u.base != null) { x.unacc = u.cookedP - u.base - u.leftPortions; x.unaccBig = eatUnaccBig(x.unacc, u.cookedP); if (x.unacc) { out.unacc += x.unacc; out.unaccDays++; } }
+    if (eatUnacc(u) != null) { x.unacc = eatUnacc(u); x.unaccBig = eatUnaccBig(x.unacc, u.cookedP); if (x.unacc) { out.unacc += x.unacc; out.unaccDays++; } }
     k.food.forEach(function (f) { var y = fo(f.id); if (f.plan != null) { y.plan += f.plan; y.planDays++; } if (f.out != null) { y.out += f.out; y.outDays++; } });
     if (u.closed && u.base) for (var id in u.used) { if (u.used[id] == null) continue; var y = fo(id); y.use += u.used[id]; y.base += eatBaseOf(u, id); }
   }
@@ -436,6 +435,36 @@ function eatPerPlate(use, id) {
 }
 /* beta 1.10: the portions that ate one food. A food written with its own portions (pork for most, chicken for some) is shared by those portions only;
    the food taken out and the food left do not change, because the portions left are taken in the same share. pcs = the pieces of the chicken */
+/* a day with portions counted at a centre: a meal counted by tapping (done, or some plates), not a meal taken from the menu of the week.
+   skip: a meal marked not counted */
+function eatCountedDay(db, centre, d) {
+  var c = eatCentre(db, centre), meals = c ? c.meals : [], out = { counted: false, skip: false };
+  for (var m = 0; m < meals.length; m++) { if (eatFixed(db, centre, meals[m]) != null) continue; var pe = eatGet(db, 'people', centre, d, meals[m]); if (pe && pe.data.skip) out.skip = true; else if (pe && (pe.data.done || eatPlates(pe) > 0)) out.counted = true; }
+  return out;
+}
+/* portions cooked and not accounted for (cooked − eaten − left), or null when one of the three is not written */
+function eatUnacc(u) { return u.cookedP != null && u.remained != null && u.base != null ? u.cookedP - u.base - u.leftPortions : null; }
+/* beta 1.21/1.22: what the counts say at a centre from one day to another (the overview, Mauro 1/12). On the days with portions counted:
+   the portions eaten; the portions cooked, left and not accounted (days with all three written); for each food, the food used and the
+   portions that ate it (food: { id: { v, p, d } }). A day with two proteins and the portions of each not counted (Nkwazi 26/11: pork and
+   chicken) gives no figure for either protein: the portions that ate each are not known. */
+function eatUsage(db, centre, from, to) {
+  var out = { days: 0, eaten: 0, cooked: 0, left: 0, unacc: 0, food: {} };
+  for (var d = from; d <= to; d = eatAddDays(d, 1)) {
+    if (!eatCountedDay(db, centre, d).counted) continue;
+    var u = eatDayUse(db, centre, d); if (u.base == null || u.skipped) continue;
+    out.days++; out.eaten += u.base;
+    var na = eatUnacc(u); if (na != null) { out.cooked += u.cookedP; out.left += u.leftPortions; out.unacc += na; }
+    var rel = Object.keys(u.used).filter(function (k) { var it = eatItem(db, k); return it && it.relish && u.used[k] > 0; });
+    for (var k in u.used) {
+      var v = u.used[k], b = eatBaseOf(u, k);
+      if (v == null || !(v > 0) || !(b > 0) || !eatItem(db, k)) continue;
+      if (rel.length > 1 && rel.indexOf(k) >= 0 && b === u.base) continue;
+      var a = out.food[k] = out.food[k] || { v: 0, p: 0, d: 0 }; a.v += v; a.p += b; a.d++;
+    }
+  }
+  return out;
+}
 function eatBaseOf(use, id) {
   var k = id === 'pcs' ? 'chk' : id;
   if (use.pp && use.pp[k] > 0) return use.pp[k];
@@ -1159,12 +1188,19 @@ function readerPrompt_(db) {
    With a paid key, readerCfg = good in the script properties gives GOOD to everyone. Both get the last note numbers of each booklet. */
 var READ_FAST = { name: 'fast', models: ['gemini-flash-lite-latest', 'gemini-flash-latest'], high: false, prior: true };
 var READ_GOOD = { name: 'good', models: ['gemini-3.5-flash', 'gemini-3.8-flash', 'gemini-flash-latest'], high: false, prior: true };
-function readCfg_() { return props_().getProperty('readerCfg') === 'good' ? READ_GOOD : READ_FAST; }
+/* the script property geminiModel, when set, is tried first by both readers (as the menu of the week always did) */
+function readCfg_() {
+  var cfg = props_().getProperty('readerCfg') === 'good' ? READ_GOOD : READ_FAST, m = props_().getProperty('geminiModel');
+  return m ? { name: cfg.name, models: [m].concat(cfg.models.filter(function (x) { return x !== m; })), high: cfg.high, prior: cfg.prior } : cfg;
+}
 /* the booklets in use before a time (numbers less than 50 apart are one booklet): the last number saved and the food its notes carry.
    Each booklet is kept for one kind of food (the 283xx notes are mealie meal only), so this tells the reader what the item on a new note
    of that booklet most likely is (30/11/2026: Flash-Lite read 3 bags of mealie meal on note 28317 as 63 of beans, and as pork). */
+/* the notes saved before a time (all when before is empty), without the note numbered skip: the history the reader may use. A test
+   reading of a saved note must not see the note itself */
+function notesBefore_(db, before, skip) { return db.entries.filter(function (e) { return e.type === 'note' && !e.del && e.data && e.data.no && !e.data.off && (!before || e.at < before) && e.data.no !== skip; }); }
 function booklets_(db, before, skip) {
-  var notes = db.entries.filter(function (e) { return e.type === 'note' && !e.del && e.data && e.data.no && !e.data.off && (!before || e.at < before) && e.data.no !== skip; })
+  var notes = notesBefore_(db, before, skip)
     .sort(function (a, b) { return Number(b.data.no) - Number(a.data.no); }), out = [];
   notes.forEach(function (e) {
     var n = Number(e.data.no), bk = out.filter(function (x) { return Math.abs(x.last - n) < 50; })[0];
@@ -1181,7 +1217,7 @@ function booklets_(db, before, skip) {
    28317 (a mealie meal booklet) Flash-Lite read the 3 bags right but called them pork, in 3 readings out of 3. */
 function bookletFood_(n, db, before, skip) {
   var no = Number(n.no), ids = Object.keys(n.q || {}); if (!no || ids.length !== 1) return n;
-  var near = db.entries.filter(function (e) { return e.type === 'note' && !e.del && e.data && e.data.no && !e.data.off && (!before || e.at < before) && e.data.no !== skip && Math.abs(Number(e.data.no) - no) < 50; });
+  var near = notesBefore_(db, before, skip).filter(function (e) { return Math.abs(Number(e.data.no) - no) < 50; });
   if (near.length < 3) return n;
   var only = null;
   for (var i = 0; i < near.length; i++) { var k = Object.keys(near[i].data.q || {}); if (k.length !== 1 || (only && k[0] !== only)) return n; only = k[0]; }
@@ -1192,26 +1228,31 @@ function bookletFood_(n, db, before, skip) {
   return n;
 }
 function readCall_(img, db, cfg, before, skip) {
-  var key = props_().getProperty('geminiKey'); if (!key) return { ok: false, error: 'no_reader' };
   var text = readerPrompt_(db), bks = cfg.prior ? booklets_(db, before, skip) : [];
   if (bks.length) text += ' The booklets in use, each with the last note number saved and the food its notes carry: ' + bks.join('; ') + '. A new note usually has a number a little after one of these and carries the same food as the other notes of its booklet. Read each digit and each item carefully; where the writing is not clear, take the number and the food of its booklet.';
-  var part = { inline_data: { mime_type: 'image/jpeg', data: img } }, gc = { responseMimeType: 'application/json' };
-  if (cfg.high) gc.mediaResolution = 'MEDIA_RESOLUTION_HIGH';
-  var body = { contents: [{ parts: [{ text: text }, part] }], generationConfig: gc }, last = '', t0 = Date.now();
+  var r = gemini_(text, img, cfg); if (!r.ok) return r;
+  var notes = (r.json.notes || (r.json.note_number !== undefined ? [r.json] : [])).map(function (n) { return bookletFood_(readOne_(n, db), db, before, skip); });
+  return { ok: true, notes: notes, model: r.model, ms: r.ms };
+}
+/* beta 1.23 (review 1/12): one call to Gemini for the two readers (delivery notes, menu of the week): the models in turn, the JSON answer.
+   404: the model name is gone (or not open to this key); 500/503: the model is busy ("high demand", 24/11); 400 on the high resolution
+   of an older model: try the next model */
+function gemini_(text, img, cfg) {
+  var key = props_().getProperty('geminiKey'); if (!key) return { ok: false, error: 'no_reader' };
+  var gc = { responseMimeType: 'application/json' }; if (cfg.high) gc.mediaResolution = 'MEDIA_RESOLUTION_HIGH';
+  var body = { contents: [{ parts: [{ text: text }, { inline_data: { mime_type: 'image/jpeg', data: img } }] }], generationConfig: gc }, last = '', busy = false, t0 = Date.now();
   for (var i = 0; i < cfg.models.length; i++) {
     var res = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models/' + cfg.models[i] + ':generateContent', { method: 'post', contentType: 'application/json', headers: { 'x-goog-api-key': key }, payload: JSON.stringify(body), muteHttpExceptions: true });
     var code = res.getResponseCode(); last = cfg.models[i] + ' ' + code + ' ' + res.getContentText().slice(0, 160);
-    /* 404: the model name is gone (or not open to this key); 500/503: the model is busy ("high demand", 24/11); 400 on the high
-       resolution of an older model: try the next model */
-    if (code === 404 || code === 500 || code === 503 || (code === 400 && i < cfg.models.length - 1 && !/API key/i.test(last))) continue;
+    if (code === 500 || code === 503) { busy = true; continue; }
+    if (code === 404 || (code === 400 && i < cfg.models.length - 1 && !/API key/i.test(last))) continue;
     if (code !== 200) return { ok: false, error: code === 400 || code === 403 ? 'reader_key' : (code === 429 ? 'reader_busy' : 'reader'), detail: last };
     var out = JSON.parse(res.getContentText()), parts = (((out.candidates || [])[0] || {}).content || {}).parts || [], tx = '';
     for (var j = 0; j < parts.length; j++) if (parts[j].text && !parts[j].thought) tx += parts[j].text;
-    var r; try { r = JSON.parse(tx.replace(/^\s*```(?:json)?/, '').replace(/```\s*$/, '')); } catch (e) { return { ok: false, error: 'reader', detail: 'not json' }; }
-    var notes = (r.notes || (r.note_number !== undefined ? [r] : [])).map(function (n) { return bookletFood_(readOne_(n, db), db, before, skip); });
-    return { ok: true, notes: notes, model: cfg.models[i], ms: Date.now() - t0 };
+    try { return { ok: true, json: JSON.parse(tx.replace(/^\s*```(?:json)?/, '').replace(/```\s*$/, '')), model: cfg.models[i], ms: Date.now() - t0 }; }
+    catch (e) { return { ok: false, error: 'reader', detail: 'not json' }; }
   }
-  return { ok: false, error: 'reader', detail: last };
+  return { ok: false, error: busy ? 'reader_busy' : 'reader', detail: last };
 }
 /* have: the id of the photo when it is already on Drive (a photo to check): it is not saved again */
 function readNote_(img, db, have) {
@@ -1302,28 +1343,31 @@ var inbox_ = {
    tries keeps the fast reading. installReader() is run once from the editor. */
 function readInbox() {
   if (!readerOn_()) return;
-  var lock = LockService.getScriptLock(); if (!lock.tryLock(1000)) return;
+  /* not the script lock: the saves of the phones wait for it only 25 seconds, and one reading can take 4 minutes (review 1/12). A flag
+     in the cache keeps two runs apart; it expires by itself if a run is stopped */
+  var cache = CacheService.getScriptCache(); if (cache.get('readInbox')) return; cache.put('readInbox', '1', 420);
   try {
     var t0 = Date.now(), db = null, it = inboxFolder_().getFiles();
     while (it.hasNext() && Date.now() - t0 < 60000) {
       var f = it.next(), m = inboxMeta_(f);
       if (m.good || m.discarded || (m.goodTries || 0) >= 6) continue;
       db = db || store_().load();
+      /* the try is counted before the reading: a run stopped during it does not retry the same photo for ever */
+      m.goodTries = (m.goodTries || 0) + 1; try { f.setDescription(JSON.stringify(m)); } catch (e) {}
       var r = readCall_(Utilities.base64Encode(f.getBlob().getBytes()), db, READ_GOOD);
-      m = inboxMeta_(f);
-      if (r.ok) { m.reads = r.notes; m.good = r.model; } else m.goodTries = (m.goodTries || 0) + 1;
-      try { f.setDescription(JSON.stringify(m)); } catch (e) {}
+      if (r.ok) { m = inboxMeta_(f); m.reads = r.notes; m.good = r.model; try { f.setDescription(JSON.stringify(m)); } catch (e) {} }
     }
-  } finally { lock.releaseLock(); }
+  } finally { cache.remove('readInbox'); }
 }
+function dropReader_() { ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === 'readInbox') ScriptApp.deleteTrigger(t); }); }
 function installReader() {
-  ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === 'readInbox') ScriptApp.deleteTrigger(t); });
+  dropReader_();
   ScriptApp.newTrigger('readInbox').timeBased().everyMinutes(10).create();
   Logger.log('Done: the photos to check are read again by the better reader every 10 minutes.');
 }
 /* off (30/11/2026: on the free key the better reader is slow or busy, and it was not shown to read better): run stopReader() */
 function stopReader() {
-  ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === 'readInbox') ScriptApp.deleteTrigger(t); });
+  dropReader_();
   Logger.log('Done: the background reader is off.');
 }
 /* the photo of the plan of the week a kitchen writes on paper ("Weekly food quantities"), saved on Drive and read by Gemini.
@@ -1346,25 +1390,15 @@ function readPlan_(img, db) {
   var key = props_().getProperty('geminiKey'); if (!key) return { ok: false, error: 'no_reader' };
   var name = 'plan-' + Utilities.formatDate(new Date(), 'Africa/Lusaka', 'yyyy-MM-dd_HHmmss') + '.jpg';
   var file = photoFolder_().createFile(Utilities.newBlob(Utilities.base64Decode(img), 'image/jpeg', name));
-  var body = { contents: [{ parts: [{ text: readPlanPrompt_(db) }, { inline_data: { mime_type: 'image/jpeg', data: img } }] }], generationConfig: { responseMimeType: 'application/json' } };
-  var models = [props_().getProperty('geminiModel') || 'gemini-flash-lite-latest', 'gemini-flash-latest'], last = '';
-  for (var i = 0; i < models.length; i++) {
-    var res = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models/' + models[i] + ':generateContent', { method: 'post', contentType: 'application/json', headers: { 'x-goog-api-key': key }, payload: JSON.stringify(body), muteHttpExceptions: true });
-    var code = res.getResponseCode(); last = code + ' ' + res.getContentText().slice(0, 160);
-    /* 404: the model name is gone; 500/503: the model is busy ("high demand", 24/11): try the next model */
-    if (code === 404 || code === 500 || code === 503) continue;
-    if (code !== 200) return { ok: false, error: code === 400 || code === 403 ? 'reader_key' : (code === 429 || code === 503 ? 'reader_busy' : 'reader'), detail: last, photo: file.getId() };
-    var out = JSON.parse(res.getContentText()), parts = (((out.candidates || [])[0] || {}).content || {}).parts || [], text = '';
-    for (var j = 0; j < parts.length; j++) if (parts[j].text) text += parts[j].text;
-    var r; try { r = JSON.parse(text.replace(/^\s*```(?:json)?/, '').replace(/```\s*$/, '')); } catch (e) { return { ok: false, error: 'reader', detail: 'not json', photo: file.getId() }; }
-    return { ok: true, photo: file.getId(), plan: eatPlanRead(db, r), model: models[i] };
-  }
-  return { ok: false, error: /^5\d\d /.test(last) ? 'reader_busy' : 'reader', detail: last, photo: file.getId() };
+  var r = gemini_(readPlanPrompt_(db), img, { models: [props_().getProperty('geminiModel') || 'gemini-flash-lite-latest', 'gemini-flash-latest'] });
+  if (!r.ok) { r.photo = file.getId(); return r; }
+  return { ok: true, photo: file.getId(), plan: eatPlanRead(db, r.json), model: r.model };
 }
 function placeId_(text, db) { return eatPlaceMatch(db, text); }
-/* beta 1.19: the quantity as written on the paper wins when it is plain digits: the clerk writes "06 TRAYS EGGS", "03" bags, and
-   Flash-Lite turned the leading 0 into 3, 6 or 8 (36 and 86 trays of eggs, 63 bags, on the notes 29712 and 28317, 30/11/2026) */
-function readItems_(list, db) { var q = {}; (list || []).forEach(function (x) { var it = eatItem(db, String(x.item || '')), w = String(x.written == null ? '' : x.written).replace(/\s/g, ''); var n = /^\d{1,3}(\.\d+)?$/.test(w) ? Number(w) : eatNum(x.quantity); if (it && n) q[it.id] = (q[it.id] || 0) + n; }); return q; }
+/* beta 1.19: the clerk writes "06 TRAYS EGGS", "03" bags, and Flash-Lite turned the leading 0 into 3, 6 or 8 (36 and 86 trays of eggs,
+   63 bags, on the notes 29712 and 28317, 30/11/2026): a quantity written with a leading zero is taken as written. Only then: "30 EGGS"
+   (written 30, one tray) keeps the quantity of the reader, which is in the unit of the app (beta 1.23, review 1/12) */
+function readItems_(list, db) { var q = {}; (list || []).forEach(function (x) { var it = eatItem(db, String(x.item || '')), w = String(x.written == null ? '' : x.written).replace(/\s/g, ''); var n = /^0\d{1,2}$/.test(w) ? Number(w) : eatNum(x.quantity); if (it && n) q[it.id] = (q[it.id] || 0) + n; }); return q; }
 function readOne_(r, db) {
   var centre = placeId_(r.place, db), q = readItems_(r.items, db), parts = [];
   /* a part for another place: only for items on the note, and not more than the note has */
