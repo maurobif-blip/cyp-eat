@@ -1,6 +1,6 @@
 /* CYP EAT: the rules. The same text runs in the Google script (shared database), in the app (to show a change at once)
    and in the tests. Plain ES5 so it runs everywhere. */
-var EAT_VERSION = 'beta 1.25';
+var EAT_VERSION = 'beta 1.26';
 var EAT_MEALS = ['Breakfast', 'Lunch', 'Dinner'];
 /* the meals a centre can have now (20/11: breakfast is left out for now; old breakfast counts are still read) */
 var EAT_MEALS_ON = ['Lunch', 'Dinner'];
@@ -1432,6 +1432,8 @@ function installBackup() {
 }
 function backupInfo_() { return { on: props_().getProperty('backupOn') === '1', last: props_().getProperty('backupLast') || '' }; }
 function reply_(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
+/* the store for a request that should only read: a save stops the request, which is then run again with the lock */
+function readOnly_(st) { var o = {}; for (var k in st) o[k] = st[k]; o.save = function () { throw new Error('needs_lock'); }; return o; }
 function doPost(e) {
   var lock = null;
   try {
@@ -1439,6 +1441,13 @@ function doPost(e) {
     /* one phone at a time, so two saves never overwrite each other */
     /* reading a photo takes several seconds and writes nothing in the database: it does not wait for the others */
     /* beta 1.15: the photos to check are files on Drive, not the database: they do not wait either */
+    /* beta 1.26 (Mauro, 1/12: the sign in had become slow): a sign in only reads, so it does not wait behind the saves of the other
+       phones; only when it has to write (a wrong PIN counted, a lock lifted) it is run again with the lock */
+    if (req.action === 'login') {
+      try { return reply_(eatHandle(req, readOnly_(store_()))); } catch (ro) { if (String(ro).indexOf('needs_lock') < 0) throw ro; }
+      lock = LockService.getScriptLock(); lock.waitLock(25000);
+      return reply_(eatHandle(req, store_()));
+    }
     if (['hello', 'read', 'photo_put', 'inbox_list', 'inbox_read', 'inbox_done'].indexOf(req.action) < 0) { lock = LockService.getScriptLock(); lock.waitLock(25000); }
     return reply_(eatHandle(req, store_()));
   } catch (err) { return reply_({ ok: false, error: 'server', detail: String(err) }); }
