@@ -1,6 +1,6 @@
 /* CYP EAT: the rules. The same text runs in the Google script (shared database), in the app (to show a change at once)
    and in the tests. Plain ES5 so it runs everywhere. */
-var EAT_VERSION = 'beta 1.22';
+var EAT_VERSION = 'beta 1.23';
 var EAT_MEALS = ['Breakfast', 'Lunch', 'Dinner'];
 /* the meals a centre can have now (20/11: breakfast is left out for now; old breakfast counts are still read) */
 var EAT_MEALS_ON = ['Lunch', 'Dinner'];
@@ -389,14 +389,13 @@ function eatUnaccBig(unacc, cooked) { return !!unacc && Math.abs(unacc) > EAT_TO
 function eatAccount(db, centre, monday, today) {
   var cen = eatCentre(db, centre), meals = cen ? cen.meals : [], left = eatLeft(db, centre), sun = eatAddDays(monday, 6);
   var out = { centre: centre, days: [], plan: !!eatGet(db, 'plan', centre, monday, ''), past: 0, done: 0, part: 0, none: 0, skip: 0, absent: 0,
-    eaten: 0, eatenDays: 0, planP: 0, eatenPl: 0, cooked: 0, cookedPlan: 0, cookedDays: 0, cookedOff: [], leftP: 0, unacc: 0, unaccDays: 0, staffMiss: 0, food: {}, missing: [], notes: 0, fridge: '', fridgeAbout: false, ended: sun < today };
+    eaten: 0, eatenDays: 0, planP: 0, cooked: 0, cookedPlan: 0, cookedDays: 0, cookedOff: [], leftP: 0, unacc: 0, unaccDays: 0, food: {}, missing: [], notes: 0, fridge: '', fridgeAbout: false, ended: sun < today };
   function fo(id) { return out.food[id] || (out.food[id] = { inn: 0, plan: 0, planDays: 0, out: 0, outDays: 0, use: 0, base: 0, expected: null, counted: undefined, diff: null, about: false }); }
   for (var i = 0; i < 7; i++) {
     var d = eatAddDays(monday, i), x = { date: d, st: 'future', eaten: null, plan: null, cooked: null, why: '', left: null, unacc: null };
     out.days.push(x); if (d > today) continue;
     var sk = eatGet(db, 'dskip', centre, d, ''), b = eatGet(db, 'dbefore', centre, d, ''), a = eatGet(db, 'dafter', centre, d, ''), dm = eatGet(db, 'dmenu', centre, d, '');
-    var counted = false, pskip = false;
-    for (var m = 0; m < meals.length; m++) { if (eatFixed(db, centre, meals[m]) != null) continue; var pe = eatGet(db, 'people', centre, d, meals[m]); if (pe && pe.data.skip) pskip = true; else if (pe && (pe.data.done || eatPlates(pe) > 0)) counted = true; }
+    var cs = eatCountedDay(db, centre, d), counted = cs.counted, pskip = cs.skip;
     var u = eatDayUse(db, centre, d), k = eatPlanCheck(db, centre, d), any = !!(dm || b || a || counted || pskip || (sk && (sk.data.menu || sk.data.before || sk.data.after)));
     if (sk && sk.data.on && sk.data.absent) x.st = 'absent';
     else if (sk && sk.data.on) x.st = 'skip';
@@ -405,10 +404,10 @@ function eatAccount(db, centre, monday, today) {
     else x.st = any ? 'part' : 'none';
     if (d < today || x.st === 'done') { out.past++; out[x.st === 'today' ? 'part' : x.st]++; }
     if (k.day) { x.plan = k.portions.plan; }
-    if (u.base != null && counted) { x.eaten = u.base; out.eaten += u.base; out.eatenDays++; if (x.plan) { out.planP += x.plan; out.eatenPl += u.base; } /* beta 1.21: the kitchen staff are counted in the plates like everyone: no day is short of a staff count */ }
+    if (u.base != null && counted) { x.eaten = u.base; out.eaten += u.base; out.eatenDays++; if (x.plan) out.planP += x.plan; }
     if (u.cookedP != null) { x.cooked = u.cookedP; x.why = u.cookedWhy || ''; out.cooked += u.cookedP; out.cookedDays++; if (x.plan) { out.cookedPlan += x.plan; if (x.plan !== u.cookedP) out.cookedOff.push({ date: d, cooked: u.cookedP, plan: x.plan, why: x.why }); } }
     if (u.remained != null) { x.left = u.leftPortions; out.leftP += u.leftPortions; }
-    if (u.cookedP != null && u.remained != null && u.base != null) { x.unacc = u.cookedP - u.base - u.leftPortions; x.unaccBig = eatUnaccBig(x.unacc, u.cookedP); if (x.unacc) { out.unacc += x.unacc; out.unaccDays++; } }
+    if (eatUnacc(u) != null) { x.unacc = eatUnacc(u); x.unaccBig = eatUnaccBig(x.unacc, u.cookedP); if (x.unacc) { out.unacc += x.unacc; out.unaccDays++; } }
     k.food.forEach(function (f) { var y = fo(f.id); if (f.plan != null) { y.plan += f.plan; y.planDays++; } if (f.out != null) { y.out += f.out; y.outDays++; } });
     if (u.closed && u.base) for (var id in u.used) { if (u.used[id] == null) continue; var y = fo(id); y.use += u.used[id]; y.base += eatBaseOf(u, id); }
   }
@@ -436,6 +435,36 @@ function eatPerPlate(use, id) {
 }
 /* beta 1.10: the portions that ate one food. A food written with its own portions (pork for most, chicken for some) is shared by those portions only;
    the food taken out and the food left do not change, because the portions left are taken in the same share. pcs = the pieces of the chicken */
+/* a day with portions counted at a centre: a meal counted by tapping (done, or some plates), not a meal taken from the menu of the week.
+   skip: a meal marked not counted */
+function eatCountedDay(db, centre, d) {
+  var c = eatCentre(db, centre), meals = c ? c.meals : [], out = { counted: false, skip: false };
+  for (var m = 0; m < meals.length; m++) { if (eatFixed(db, centre, meals[m]) != null) continue; var pe = eatGet(db, 'people', centre, d, meals[m]); if (pe && pe.data.skip) out.skip = true; else if (pe && (pe.data.done || eatPlates(pe) > 0)) out.counted = true; }
+  return out;
+}
+/* portions cooked and not accounted for (cooked − eaten − left), or null when one of the three is not written */
+function eatUnacc(u) { return u.cookedP != null && u.remained != null && u.base != null ? u.cookedP - u.base - u.leftPortions : null; }
+/* beta 1.21/1.22: what the counts say at a centre from one day to another (the overview, Mauro 1/12). On the days with portions counted:
+   the portions eaten; the portions cooked, left and not accounted (days with all three written); for each food, the food used and the
+   portions that ate it (food: { id: { v, p, d } }). A day with two proteins and the portions of each not counted (Nkwazi 26/11: pork and
+   chicken) gives no figure for either protein: the portions that ate each are not known. */
+function eatUsage(db, centre, from, to) {
+  var out = { days: 0, eaten: 0, cooked: 0, left: 0, unacc: 0, food: {} };
+  for (var d = from; d <= to; d = eatAddDays(d, 1)) {
+    if (!eatCountedDay(db, centre, d).counted) continue;
+    var u = eatDayUse(db, centre, d); if (u.base == null || u.skipped) continue;
+    out.days++; out.eaten += u.base;
+    var na = eatUnacc(u); if (na != null) { out.cooked += u.cookedP; out.left += u.leftPortions; out.unacc += na; }
+    var rel = Object.keys(u.used).filter(function (k) { var it = eatItem(db, k); return it && it.relish && u.used[k] > 0; });
+    for (var k in u.used) {
+      var v = u.used[k], b = eatBaseOf(u, k);
+      if (v == null || !(v > 0) || !(b > 0) || !eatItem(db, k)) continue;
+      if (rel.length > 1 && rel.indexOf(k) >= 0 && b === u.base) continue;
+      var a = out.food[k] = out.food[k] || { v: 0, p: 0, d: 0 }; a.v += v; a.p += b; a.d++;
+    }
+  }
+  return out;
+}
 function eatBaseOf(use, id) {
   var k = id === 'pcs' ? 'chk' : id;
   if (use.pp && use.pp[k] > 0) return use.pp[k];
@@ -973,4 +1002,4 @@ function eatHandle(req, store) {
   for (i = 0; i < db.comments.length; i++) if (db.comments[i].rev > since && (mode === 'admin')) out.comments.push(db.comments[i]);
   return out;
 }
-if (typeof module !== 'undefined') module.exports = { EAT_ALT: EAT_ALT, EAT_OTHER: EAT_OTHER, eatDinLeft: eatDinLeft, eatPortionSize: eatPortionSize, eatPlanRead: eatPlanRead, eatPlanDay: eatPlanDay, eatPlanCheck: eatPlanCheck, eatPlanOthers: eatPlanOthers, eatNewDb: eatNewDb, eatApply: eatApply, eatHandle: eatHandle, eatMealUse: eatMealUse, eatNote: eatNote, eatNotes: eatNotes, eatNoteGaps: eatNoteGaps, eatNoteNo: eatNoteNo, eatUpgrade: eatUpgrade, eatConv: eatConv, eatStock: eatStock, eatWeekCheck: eatWeekCheck, eatFixed: eatFixed, EAT_MEALS_ON: EAT_MEALS_ON, EAT_PACKS: EAT_PACKS, eatPlaceMatch: eatPlaceMatch, eatNoteQ: eatNoteQ, eatNoteHas: eatNoteHas, eatPlates: eatPlates, eatCanteens: eatCanteens, eatPlaces: eatPlaces, eatDayUse: eatDayUse, eatDayMenu: eatDayMenu, eatDayRows: eatDayRows, eatUsesOfDay: eatUsesOfDay, eatNum: eatNum, eatLeft: eatLeft, eatWeekCount: eatWeekCount, eatNoteUntil: eatNoteUntil, eatPerPlate: eatPerPlate, eatBaseOf: eatBaseOf, eatAccount: eatAccount, eatShortBig: eatShortBig, eatUnaccBig: eatUnaccBig, EAT_TOL: EAT_TOL, eatRows: eatRows, eatMenuOf: eatMenuOf, eatGet: eatGet, eatKey: eatKey, eatMonday: eatMonday, eatAddDays: eatAddDays, eatToday: eatToday, eatWeekday: eatWeekday, EAT_VERSION: EAT_VERSION };
+if (typeof module !== 'undefined') module.exports = { eatCountedDay: eatCountedDay, eatUnacc: eatUnacc, eatUsage: eatUsage, EAT_ALT: EAT_ALT, EAT_OTHER: EAT_OTHER, eatDinLeft: eatDinLeft, eatPortionSize: eatPortionSize, eatPlanRead: eatPlanRead, eatPlanDay: eatPlanDay, eatPlanCheck: eatPlanCheck, eatPlanOthers: eatPlanOthers, eatNewDb: eatNewDb, eatApply: eatApply, eatHandle: eatHandle, eatMealUse: eatMealUse, eatNote: eatNote, eatNotes: eatNotes, eatNoteGaps: eatNoteGaps, eatNoteNo: eatNoteNo, eatUpgrade: eatUpgrade, eatConv: eatConv, eatStock: eatStock, eatWeekCheck: eatWeekCheck, eatFixed: eatFixed, EAT_MEALS_ON: EAT_MEALS_ON, EAT_PACKS: EAT_PACKS, eatPlaceMatch: eatPlaceMatch, eatNoteQ: eatNoteQ, eatNoteHas: eatNoteHas, eatPlates: eatPlates, eatCanteens: eatCanteens, eatPlaces: eatPlaces, eatDayUse: eatDayUse, eatDayMenu: eatDayMenu, eatDayRows: eatDayRows, eatUsesOfDay: eatUsesOfDay, eatNum: eatNum, eatLeft: eatLeft, eatWeekCount: eatWeekCount, eatNoteUntil: eatNoteUntil, eatPerPlate: eatPerPlate, eatBaseOf: eatBaseOf, eatAccount: eatAccount, eatShortBig: eatShortBig, eatUnaccBig: eatUnaccBig, EAT_TOL: EAT_TOL, eatRows: eatRows, eatMenuOf: eatMenuOf, eatGet: eatGet, eatKey: eatKey, eatMonday: eatMonday, eatAddDays: eatAddDays, eatToday: eatToday, eatWeekday: eatWeekday, EAT_VERSION: EAT_VERSION };
