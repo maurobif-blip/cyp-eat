@@ -1,6 +1,6 @@
 /* CYP EAT: the rules. The same text runs in the Google script (shared database), in the app (to show a change at once)
    and in the tests. Plain ES5 so it runs everywhere. */
-var EAT_VERSION = 'beta 1.20';
+var EAT_VERSION = 'beta 1.21';
 var EAT_MEALS = ['Breakfast', 'Lunch', 'Dinner'];
 /* the meals a centre can have now (20/11: breakfast is left out for now; old breakfast counts are still read) */
 var EAT_MEALS_ON = ['Lunch', 'Dinner'];
@@ -405,7 +405,7 @@ function eatAccount(db, centre, monday, today) {
     else x.st = any ? 'part' : 'none';
     if (d < today || x.st === 'done') { out.past++; out[x.st === 'today' ? 'part' : x.st]++; }
     if (k.day) { x.plan = k.portions.plan; }
-    if (u.base != null && counted) { x.eaten = u.base; out.eaten += u.base; out.eatenDays++; if (x.plan) { out.planP += x.plan; out.eatenPl += u.base; } if (u.staff == null) out.staffMiss++; }
+    if (u.base != null && counted) { x.eaten = u.base; out.eaten += u.base; out.eatenDays++; if (x.plan) { out.planP += x.plan; out.eatenPl += u.base; } /* beta 1.21: the kitchen staff are counted in the plates like everyone: no day is short of a staff count */ }
     if (u.cookedP != null) { x.cooked = u.cookedP; x.why = u.cookedWhy || ''; out.cooked += u.cookedP; out.cookedDays++; if (x.plan) { out.cookedPlan += x.plan; if (x.plan !== u.cookedP) out.cookedOff.push({ date: d, cooked: u.cookedP, plan: x.plan, why: x.why }); } }
     if (u.remained != null) { x.left = u.leftPortions; out.leftP += u.leftPortions; }
     if (u.cookedP != null && u.remained != null && u.base != null) { x.unacc = u.cookedP - u.base - u.leftPortions; x.unaccBig = eatUnaccBig(x.unacc, u.cookedP); if (x.unacc) { out.unacc += x.unacc; out.unaccDays++; } }
