@@ -621,7 +621,7 @@ SCREENS.pin = function () {
   var dots = ''; for (var i = 0; i < 4; i++) dots += '<i class="' + (i < S.pin.length ? 'f' : '') + '"></i>';
   var keys = ['1', '2', '3', '4', '5', '6', '7', '8', '9', 'del', '0', 'ok'].map(function (k) {
     if (k === 'del') return btn('Delete', 'data-a="key" data-k="del"');
-    if (k === 'ok') return btn('OK', 'data-a="key" data-k="ok"' + (S.pin.length < 4 || S.busy ? ' disabled' : ''), 'primary');
+    if (k === 'ok') return btn(S.busy ? 'Checking…' : 'OK', 'data-a="key" data-k="ok"' + (S.pin.length < 4 || S.busy ? ' disabled' : ''), 'primary');
     return btn(k, 'data-a="key" data-k="' + k + '"');
   }).join('');
   return backBtn('signin', 'Back') +
@@ -2051,7 +2051,7 @@ function outState() {
 }
 SCREENS.snap = function () {
   return '<div class="snap">' +
-    '<label class="cyp-btn cyp-btn--primary snap-btn' + (S.snapBusy ? ' is-busy' : '') + '" for="cam" aria-label="Take a picture of the note">' + ic(S.snapBusy ? 'sync' : 'camera') + '<span>' + (S.snapBusy ? 'Wait…' : 'Picture') + '</span></label>' +
+    '<label class="cyp-btn cyp-btn--primary snap-btn' + (S.snapBusy || S.camOpen ? ' is-busy' : '') + '" for="cam" aria-label="Take a picture of the note">' + ic(S.snapBusy ? 'sync' : 'camera') + '<span>' + (S.snapBusy ? 'Wait…' : (S.camOpen ? 'Opening…' : 'Picture')) + '</span></label>' +
     (S.snapBusy ? '<p class="snap-st" role="status">Keeping the picture…</p>' : (S.snapThumb ? '<div class="snap-last" role="status" aria-label="Picture kept"><img src="' + S.snapThumb + '" alt="">' + ic('okc') + '</div>' : '')) +
     btn('Write the note by hand', 'data-a="dvHand"', 'block snap-hand', 'pen') +
     snapMarks() +
@@ -2059,7 +2059,7 @@ SCREENS.snap = function () {
     (isStandalone() ? '' : (S.installEvt ? btn('Put CYP EAT on this phone', 'data-a="install"', 'block', 'phone') : btn('Put CYP EAT on this phone', 'data-a="installOpen"', 'block', 'phone'))) + '</div>';
 };
 A.snap = function (el) {
-  var f = el.files && el.files[0]; if (!f) return;
+  var f = el.files && el.files[0]; S.camOpen = 0; if (!f) { if (S.scr === 'snap') render(); return; }
   S.snapBusy = true; S.snapOk = 0; S.notice = ''; render();
   shrinkPhoto(f, function (url) {
     try { el.value = ''; } catch (e) {}
@@ -2082,6 +2082,28 @@ function okSignal() {
 }
 /* the phone lets a page make a sound only after a touch: the sound is made ready at the first touch */
 document.addEventListener('pointerdown', function () { try { if (!S.audio) { var C = window.AudioContext || window.webkitAudioContext; if (C) S.audio = new C(); } else if (S.audio.state === 'suspended') S.audio.resume(); } catch (e) {} }, { passive: true });
+/* beta 1.26 (Mauro, 1/12: "quando do un comando dovrebbe rispondere subito"): every touch on a button, a key or a choice gives a short
+   vibration at once; on the Deliveries access (Seferino) also a short low sound */
+function pressSignal(ev) {
+  var t = ev.target && ev.target.closest ? ev.target.closest('button, a, label, [data-a]') : null;
+  if (!t || t.disabled || t.getAttribute('aria-disabled') === 'true') return;
+  try { if (navigator.vibrate) navigator.vibrate(12); } catch (e) {}
+  if (!S.sess || S.sess.mode !== 'delivery') return;
+  try { var a = S.audio; if (!a) return; if (a.state === 'suspended') a.resume(); var o = a.createOscillator(), g = a.createGain(); o.type = 'sine'; o.frequency.value = 520; g.gain.setValueAtTime(0.12, a.currentTime); g.gain.exponentialRampToValueAtTime(0.001, a.currentTime + 0.08); o.connect(g); g.connect(a.destination); o.start(); o.stop(a.currentTime + 0.09); } catch (e) {}
+}
+document.addEventListener('pointerdown', pressSignal, { passive: true });
+/* the camera of an old phone takes a few seconds to open: the button says so at once and takes no second tap meanwhile. It comes back
+   when the picture arrives, when the person comes back without a picture, or after 20 seconds */
+S.camOpen = 0;
+function camReset() { if (!S.camOpen) return; S.camOpen = 0; if (S.scr === 'snap' && !S.snapBusy) { S.keepScroll = true; render(); } }
+document.addEventListener('click', function (ev) {
+  var l = ev.target && ev.target.closest ? ev.target.closest('label[for="cam"]') : null; if (!l) return;
+  if (S.camOpen && Date.now() - S.camOpen < 20000) { ev.preventDefault(); return; }
+  S.camOpen = Date.now();
+  setTimeout(function () { l.classList.add('is-busy'); var x = l.querySelector('span'); if (x) x.textContent = 'Opening…'; }, 0);
+  setTimeout(camReset, 20000);
+});
+document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible' && S.camOpen) setTimeout(function () { if (!S.snapBusy) camReset(); }, 1500); });
 A.outLostOk = function () { OUT.lost = 0; KV.set('outlost', 0); render(); };
 /* ===== the photos to check: the office opens each photo, the photo reader fills the form, the person checks it with the picture and saves ===== */
 S.inboxEnd = KV.get('inboxend', []);
@@ -2363,6 +2385,16 @@ A.key = function (el) {
   if (!st || !st.salt) { S.msg = mode === 'delivery' && view().settings && view().settings.entry ? 'The overview has not set the deliveries PIN yet.' : 'Open CYP EAT once with internet.'; return render(); }
   var cred = credOf(st.salt, S.pin), pin = S.pin;
   function enterAs() { S.verif[mode] = sha256('v:' + cred); KV.set('verif', S.verif); S.sess = { mode: mode, cred: cred, nid: '', name: mode === 'delivery' ? 'Deliveries' : '', centre: '' }; KV.set('sess', S.sess); S.pin = ''; S.good = ''; startSession(); }
+  /* beta 1.26 (Mauro, 1/12: "il tempo di accesso dopo il login è aumentato", Seferino pressed several times): a PIN this phone has
+     already checked with the server opens at once; the server checks it again behind, and a PIN changed in the meantime signs out */
+  if (S.verif[mode] && S.verif[mode] === sha256('v:' + cred)) {
+    enterAs();
+    post({ action: 'login', mode: mode, cred: cred }).then(function (res) {
+      S.online = true;
+      if (res && !res.ok && res.error === 'pin' && S.sess && S.sess.cred === cred) { delete S.verif[mode]; KV.set('verif', S.verif); signOut('This PIN has changed. Type the new PIN.'); }
+    })['catch'](function () { S.online = false; });
+    return;
+  }
   S.busy = true; render();
   post({ action: 'login', mode: mode, cred: cred }).then(function (res) {
     S.busy = false; S.online = true;
