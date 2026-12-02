@@ -453,7 +453,9 @@ function banner(tone, html, role, end) { return '<div class="cyp-banner' + (tone
    otherwise (the overview) what is open is kept on this phone */
 var OVOPEN = KV.get('ovopen', {});
 function fold(k, t, note, body, page) {
-  var open = page ? !!(S.fo || {})[k] : !!OVOPEN[k];
+  /* beta 1.43 (Mauro, 2/12: "the dropdowns are already open by default"): every part opens closed, on a phone and on a computer, and stays open
+     only while the person is on the page */
+  var open = !!(S.fo || {})[k]; page = true;
   return '<section class="ovfold' + (open ? ' is-open' : '') + '" data-fold="' + k + '"><h2 class="heading-3 ovfold__h"><button type="button" class="ovfold__b" data-a="ovFold" data-k="' + k + '"' + (page ? ' data-p="1"' : '') + ' aria-expanded="' + open + '"' + (open ? ' aria-controls="fold-' + k + '"' : '') + '>' +
     '<span class="ovfold__t">' + t + '</span>' + (note ? '<span class="ovfold__n">' + note + '</span>' : '') + '<svg class="cyp-icon ovfold__ic" viewBox="0 0 24 24" aria-hidden="true">' + IC.next + '</svg></button></h2>' +
     (open ? '<div class="ovfold__body" id="fold-' + k + '">' + body + '</div>' : '') + '</section>';
@@ -461,7 +463,7 @@ function fold(k, t, note, body, page) {
 /* the explanations of a form, closed under "How to fill this page": the first line of the page is the first number to write */
 function helpFold(html, t) { return !html ? '' : (WIDE.matches ? html : fold('help', ic('info') + (t || 'How to fill this page'), '', html, true)); }
 /* on a phone a part closed under its title; on a computer (900 px and more) the title and the part, as before */
-function phoneFold(k, t, note, body) { return WIDE.matches ? h2(t) + body : fold(k, t, note, body, true); }
+function phoneFold(k, t, note, body) { return fold(k, t, note, body, true); }
 function title(t) { return '<h1 class="heading-2">' + t + '</h1>'; }
 function h2(t) { return '<h2 class="heading-3">' + t + '</h2>'; }
 function h3(t) { return '<h3 class="heading-3">' + t + '</h3>'; }
@@ -896,16 +898,23 @@ SCREENS.people = function () {
    dinner, added to the 104"): each meal nobody counts has a box on the count. A number written here counts for this day in place of the
    menu of the week; the total of the day is under it */
 function planHas(db, c, d, m) { var pd = eatPlanDay(db, c, d); return !!(pd && pd.p && pd.p[m] != null); }
+function planN(db, c, d, m) { var pd = eatPlanDay(db, c, d); return pd && pd.p && pd.p[m] != null ? pd.p[m] : null; }
+/* beta 1.43 (Mauro, 2/12: "at Minsundu the dinner must be added to the count: ask if the dinner matches the plan; if there is no plan, ask
+   directly the portions planned for dinner"): with a menu of the week, Yes / No; No (or no menu) opens the number to write */
 function fixedCards(db, c) {
   var ms = fixedMeals(); if (!ms.length) return '';
   var counted = countMeals().map(function (m) { var p = m === S.meal ? { data: pData() } : eatGet(db, 'people', c, S.date, m); return [m, p && !p.data.skip ? eatPlates(p) : 0]; });
   return ms.map(function (m) {
-    var r = eatFixedDay(db, c, S.date, m), k = 'fx_' + m, nm = m === 'Dinner' ? 'Dinner (sapa)' : m, typed = eatNum(S.f.q[k]);
-    var src = r.from === 'day' ? tag('ok', 'Saved for ' + dayName(S.date) + ': ' + plural(r.n, 'portion', 'portions')) : (r.from === 'plan' ? 'Menu of the week: ' + plural(r.n, 'portion', 'portions') + '. Write another number if the staff gives one.' : 'No menu of the week for this day. Write the number the staff gives (usually ' + r.n + ').');
-    var all = counted.map(function (x) { return x[0] + ' ' + x[1]; }).concat([m.toLowerCase() + ' ' + (typed != null ? Math.round(typed) : r.n)]), tot = counted.reduce(function (s, x) { return s + x[1]; }, 0) + (typed != null ? Math.round(typed) : r.n);
-    return card(h3(esc(nm) + ': not counted') + '<p class="small">' + src + '</p>' + qRow(k, 'People at ' + m.toLowerCase(), 'portions', S.f.q[k], undefined, 1) +
-      '<p class="body-strong" data-fxtot>' + all.join(' + ') + ' = ' + plural(tot, 'portion', 'portions') + '</p>' +
-      '<div class="two">' + btn('Save ' + m.toLowerCase(), 'data-a="fxSave" data-m="' + m + '"', '', 'check') + (r.from === 'day' ? btn(planHas(db, c, S.date, m) ? 'Use the menu of the week' : 'Take it out', 'data-a="fxClear" data-m="' + m + '"') : '') + '</div>', 'data-fixed="' + m + '"');
+    var r = eatFixedDay(db, c, S.date, m), k = 'fx_' + m, nm = m === 'Dinner' ? 'Dinner (sapa)' : m, mw = m === 'Dinner' ? 'dinner' : m.toLowerCase(), pn = planN(db, c, S.date, m), ans = (S.f.fxa || {})[m] || '';
+    var open = pn == null || ans === 'no', typed = eatNum(S.f.q[k]), dp = eatGet(db, 'people', c, S.date, m), saved = !!(dp && !dp.data.skip && dp.data.done);
+    var n = open && typed != null ? Math.round(typed) : (ans === 'yes' || (!open && pn != null) ? pn : r.n);
+    var all = counted.map(function (x) { return x[0] + ' ' + x[1]; }).concat([mw + ' ' + n]), tot = counted.reduce(function (s, x) { return s + x[1]; }, 0) + n;
+    var body = pn != null
+      ? choice('Is the ' + mw + ' the same as the menu of the week (' + plural(pn, 'portion', 'portions') + ')?', [{ l: 'Yes', on: ans === 'yes', at: 'data-a="fxYes" data-m="' + m + '"' }, { l: 'No', on: ans === 'no', at: 'data-a="fxNo" data-m="' + m + '"' }], { name: 'fx' + m })
+      : '<p class="body-strong">No menu of the week for ' + dayName(S.date) + '.</p>';
+    if (open) body += qRow(k, (pn != null ? 'Portions for ' + mw + ' today' : 'How many portions are planned for ' + mw + '?'), 'portions', S.f.q[k], undefined, 1) + btn('Save ' + mw, 'data-a="fxSave" data-m="' + m + '"', '', 'check');
+    if (saved) body += '<p>' + tag('ok', 'Saved: ' + mw + ' ' + plural(r.n, 'portion', 'portions')) + '</p>';
+    return card(h3(esc(nm)) + body + '<p class="body-strong" data-fxtot>' + all.join(' + ') + ' = ' + plural(tot, 'portion', 'portions') + '</p>', 'data-fixed="' + m + '"');
   }).join('');
 }
 /* beta 1.11 (Letizia, 26/11: "they have not enough of one protein and they complete with another, ex: fish and eggs"): with two proteins or more
@@ -997,7 +1006,7 @@ function dayFacts(db, c, d, kv) {
   var u = eatDayUse(db, c, d), rows = [];
   if (u.closed && u.base) db.items.forEach(function (it) { if (u.used[it.id] == null) return; rows.push([esc(it.name), perTxt(it, eatPerPlate(u, it.id)) + (eatBaseOf(u, it.id) !== u.base ? ' (' + plural(eatBaseOf(u, it.id), 'portion', 'portions') + ' with ' + esc(it.name.toLowerCase()) + ')' : '')]); });
   /* beta 1.6: the food left after the last meal, next to the amount a plate */
-  var lrows = []; if (u.remained != null) { lrows.push(['Portions remained', u.remained + (u.remF ? ' (' + remFText(db, u, c, d) + ')' : '')]); if (u.dinner != null) lrows.push(['Dinner (sapa)', Math.min(u.dinner, u.remained) + (u.dinnerShort ? ' (' + u.dinnerShort + ' missing)' : '')]); if (u.given) lrows.push(['Given away (children, guard…)', plural(u.given, 'portion', 'portions')]); lrows.push(['Left for another day', plural(u.leftPortions, 'portion', 'portions')]); }
+  var lrows = []; if (u.remained != null) { lrows.push([u.dinner == null ? 'Portions remained' : (u.atEnd ? 'Portions remained after dinner' : 'Portions remained after lunch'), u.remained + (u.remF ? ' (' + remFText(db, u, c, d) + ')' : '')]); if (u.dinner != null) lrows.push(['Dinner (sapa)', (u.dinner - (u.dinnerShort || 0)) + (u.dinnerShort ? ' (' + u.dinnerShort + ' missing)' : '')]); if (u.given) lrows.push(['Given away (children, guard…)', plural(u.given, 'portion', 'portions')]); lrows.push(['Left for another day', plural(u.leftPortions, 'portion', 'portions')]); }
   if (u.hasAfter) db.items.forEach(function (it) { if (u.left[it.id] == null) return; var lw = leftWords(db, c, d, it, u.left[it.id], it.id === 'chk' ? u.leftPieces : null); if (lw) lrows.push([esc(it.name) + ' left', lw]); });
   /* beta 1.9: the portions cooked against the portions eaten and left */
   if (u.cookedP != null) { var pp9 = planPortions(db, c, d); lrows.unshift(['Portions cooked', u.cookedP + (pp9 && pp9.tot !== u.cookedP ? ' (menu of the week ' + pp9.tot + (u.cookedWhy ? ': ' + esc(u.cookedWhy) : '') + ')' : '')]);
@@ -1092,16 +1101,17 @@ SCREENS.after = function () {
   var din = dinnerPlanned(db, c, S.date);
   /* beta 1.7 (Daniela, 26/11): no quantities of food here, only the portions remained. The weekly count of the cold room stays in Weekly */
   return backLink() + title('Leftovers') + dayTitle() + skipNote('after') +
-    (din != null ? '<p>Count the portions remained <strong>after lunch</strong>.</p>' + helpFold('<p>The dinner (sapa) eats the portions of the menu of the week; what is beyond is left for another day.</p>')
-      : '<p>Count the portions remained <strong>after the last meal</strong>: the food cooked and not served.</p>') +
-    card(qRow('pr', 'Portions remained', 'portions', S.f.q.pr, undefined, 1)) +
+    /* beta 1.43 (Mauro, 2/12: "keep it simple: at Minsundu the dinner is added to the count"): the portions remained are counted at the end of
+       the day, after the dinner (sapa) */
+    '<p>Count the portions remained <strong>at the end of the day</strong>' + (din != null ? ', <strong>after dinner (sapa)</strong>' : ', after the last meal') + ': the food cooked and not served.</p>' +
+    card(qRow('pr', din == null ? 'Portions remained' : 'Portions remained after dinner', 'portions', S.f.q.pr, undefined, 1)) +
     /* beta 1.39 (Giovanni, Nkwazi 2/12: "not counted, just referred by the staff"; Mauro: no question, a space for comments): the comment of
        the day right under the portions remained */
     dayNoteCard() + byFoodCard(db, b) +
     /* beta 1.34 (Michelle, Luigi 1/12): the portions remained given to eat today are not wasted */
-    card(qRow('gv', din != null ? 'Of the portions left after the dinner, given away today' : 'Of these, given away today', 'portions', S.f.q.gv, undefined, 1) +
+    card(qRow('gv', 'Of these, given away today', 'portions', S.f.q.gv, undefined, 1) +
       small('Given to eat today, for example to the children or the guard of the night. They count as eaten, not as left.')) +
-    (din != null ? '<div id="din">' + dinnerSplit(din, eatNum(S.f.q.pr), eatNum(S.f.q.gv)) + '</div>' : '') +
+    (din != null ? '<div id="din">' + dinnerSplit(din, eatNum(S.f.q.pr), eatNum(S.f.q.gv), S.f.when, dinWhere(db, c, S.date)) + '</div>' : '') +
     '<div class="cyp-card" id="bal">' + balanceHtml() + '</div>' +
     btn('Save', 'data-a="saveAfter"', 'primary block') + skipBtn('after');
 };
@@ -1163,13 +1173,14 @@ function dinnerPlanned(db, c, d) {
   var pf = planOrFixed(db, c, d, 'Dinner'); return pf[0] == null ? null : pf[0];
 }
 /* Daniela, 26/11: "for Minsundu please spotlight with a nice visual the portions counted for the dinner" */
-function dinnerSplit(din, pr, gv) {
-  var eat = pr == null ? null : Math.min(din, pr), left = pr == null ? null : pr - eat; if (left != null && gv > 0) left -= Math.min(gv, left);
-  return '<div class="dinsplit" aria-label="The portions remained after lunch">' +
-    '<div class="cyp-stat"><span class="cyp-stat__label label-caps">Remained after lunch</span><span class="cyp-stat__figure figure num">' + (pr == null ? '–' : pr) + '</span><span class="cyp-stat__note">portions counted</span></div>' +
-    '<div class="cyp-stat din"><span class="cyp-stat__label label-caps">Dinner (sapa)</span><span class="cyp-stat__figure figure num">' + din + '</span><span class="cyp-stat__note">portions of the menu of the week</span></div>' +
+function dinWhere(db, c, d) { var pf = planOrFixed(db, c, d, 'Dinner'); return pf[2] ? 'portions written today' : (pf[1] ? 'portions of the menu of the week' : 'portions, usual number'); }
+function dinnerSplit(din, pr, gv, when, where) {
+  var end = when === 'end', eat = pr == null ? null : (end ? din : Math.min(din, pr)), left = pr == null ? null : (end ? pr : pr - eat); if (left != null && gv > 0) left -= Math.min(gv, left);
+  return '<div class="dinsplit" aria-label="The portions remained ' + (end ? 'after dinner' : 'after lunch') + '">' +
+    '<div class="cyp-stat"><span class="cyp-stat__label label-caps">' + (end ? 'Remained after dinner' : 'Remained after lunch') + '</span><span class="cyp-stat__figure figure num">' + (pr == null ? '–' : pr) + '</span><span class="cyp-stat__note">portions counted</span></div>' +
+    '<div class="cyp-stat din"><span class="cyp-stat__label label-caps">Dinner (sapa)</span><span class="cyp-stat__figure figure num">' + din + '</span><span class="cyp-stat__note">' + (where || 'portions of the menu of the week') + '</span></div>' +
     '<div class="cyp-stat"><span class="cyp-stat__label label-caps">Left for another day</span><span class="cyp-stat__figure figure num">' + (left == null ? '–' : left) + '</span><span class="cyp-stat__note">portions</span></div></div>' +
-    (pr != null && pr < din ? banner('warn', 'Only ' + plural(pr, 'portion', 'portions') + ' remained for a dinner of ' + din + ': ' + (din - pr) + ' missing.') : '');
+    (!end && pr != null && pr < din ? banner('warn', 'Only ' + plural(pr, 'portion', 'portions') + ' remained for a dinner of ' + din + ': ' + (din - pr) + ' missing.') : '');
 }
 /* the balance of the day while the portions are written: the day as it would be saved */
 function balanceHtml() {
@@ -1178,7 +1189,7 @@ function balanceHtml() {
   if (pr == null) u = eatDayUse(db, c, S.date);
   else {
     var fake = { type: 'dafter', centre: c, date: S.date, meal: '', key: eatKey('dafter', c, S.date, ''), data: { pr: Math.max(0, Math.round(pr)), q: {}, nc: {}, u: {} } };
-    if (prf) fake.data.prf = prf; var gv0 = eatNum(S.f.q.gv); if (gv0 > 0) fake.data.gv = Math.round(gv0);
+    if (prf) fake.data.prf = prf; var gv0 = eatNum(S.f.q.gv); if (gv0 > 0) fake.data.gv = Math.round(gv0); if (S.f.when === 'end') fake.data.when = 'end';
     u = eatDayUse({ rev: db.rev, settings: db.settings, names: db.names, centres: db.centres, items: db.items, entries: db.entries.concat([fake]) }, c, S.date);
   }
   if (u.remained == null) return h3('Balance of the day') + small('Write the portions remained to see the food a portion and the food left.');
@@ -1193,7 +1204,9 @@ function balanceHtml() {
     rows.push([esc(it.name), u.used[it.id] == null ? 'Not counted' : pt, lw]);
   });
   return h3('Balance of the day') + table([['Food'], ['A portion'], ['Left', 1]], rows) +
-    small(u.portions ? plural(u.portions, 'portion', 'portions') + ' cooked: ' + plural(u.base, 'portion', 'portions') + ' eaten (' + ateWords(db, c, S.date, u) + ') + ' + plural(u.leftPortions, 'portion', 'portions') + ' left.' + '' : 'Count the portions served today to see the food a portion.');
+    small(u.portions ? plural(u.base, 'portion', 'portions') + ' eaten (' + ateWords(db, c, S.date, u) + ') + ' + plural(u.leftPortions, 'portion', 'portions') + ' left = ' + plural(u.portions, 'portion', 'portions') + '.' : 'Count the portions served today to see the food a portion.') +
+    /* beta 1.42: the sum that gives "not accounted", written out */
+    (eatUnacc(u) != null ? '<p class="body-strong" data-unacc>' + u.cookedP + ' cooked − ' + u.base + ' eaten − ' + u.leftPortions + ' left = ' + (eatUnacc(u) === 0 ? '0: every portion is accounted for' : (eatUnacc(u) > 0 ? eatUnacc(u) + ' not accounted' : eatUnacc(u) + ': ' + (-eatUnacc(u)) + ' more portions than cooked')) + '</p>' : '');
 }
 function pb0(f, b, au, back) { if (f.nc.pcs) return null; return au === 'portion' ? back : eatNum(f.q.pcs); }
 
@@ -2147,7 +2160,7 @@ function enter(scr) {
     var keepGrp = S.f && S.f.grp && centreGroups().indexOf(S.f.grp) >= 0 ? S.f.grp : '';
     var src = dr || (e ? e.data : { n: 0 });
     S.f = { n: src.n || 0, g: JSON.parse(JSON.stringify(src.g || {})), grp: keepGrp, hist: [], done: !!src.done, skip: !!src.skip, pf: JSON.parse(JSON.stringify(src.pf || {})), pk: S.f && S.f.pk ? S.f.pk : '', q: {} };
-    fixedMeals().forEach(function (fm) { var r = eatFixedDay(db, c, d, fm); S.f.q['fx_' + fm] = r ? r.n : ''; });
+    S.f.fxa = {}; fixedMeals().forEach(function (fm) { var r = eatFixedDay(db, c, d, fm), pn = planN(db, c, d, fm); var dp = eatGet(db, 'people', c, d, fm), said = !!(dp && !dp.data.skip && dp.data.done); S.f.q['fx_' + fm] = r && (said || pn != null) ? r.n : ''; if (said && pn != null) S.f.fxa[fm] = r.n === pn ? 'yes' : 'no'; });
     if (dr && !samePeople(e, pData())) { S.pPend = { d: d, m: m, data: pData(), k: draftKey() }; clearTimeout(S.pTimer); S.pTimer = setTimeout(peopleFlush, 1500); }
   }
   if (scr === 'menu') {
@@ -2168,7 +2181,7 @@ function enter(scr) {
     S.f.u = {}; rows.forEach(function (id) { var it = eatItem(db, id); if (!it || (it.unit === it.use && !EAT_ALT[id])) return; S.f.u[id] = scr === 'after' ? (bu[id] || 'use') : (e ? ((su && su[id]) || 'use') : 'unit'); });
     /* leftovers in portions: the size of one portion of each food; saved ones show again in portions */
     if (scr === 'before') { delete S.f.q.pc; S.f.q.pc = e && e.data.pc != null ? e.data.pc : null; S.f.pcw = e && e.data.pcw ? e.data.pcw : ''; Object.keys(S.f.q).forEach(function (k) { if (k.indexOf('pp_') === 0) delete S.f.q[k]; }); if (e && e.data.pp) for (var k10 in e.data.pp) S.f.q['pp_' + k10] = e.data.pp[k10]; }
-    if (scr === 'after') { S.f.dn = dayNoteText(db, c, d); S.f.q = { pr: e && e.data.pr != null ? e.data.pr : null, gv: e && e.data.gv ? e.data.gv : null }; S.f.nc = {}; S.f.byFood = !!(e && e.data.prf); if (e && e.data.prf) for (var fk in e.data.prf) S.f.q['pf_' + fk] = e.data.prf[fk]; }
+    if (scr === 'after') { S.f.when = 'end'; S.f.dn = dayNoteText(db, c, d); S.f.q = { pr: e && e.data.pr != null ? e.data.pr : null, gv: e && e.data.gv ? e.data.gv : null }; S.f.nc = {}; S.f.byFood = !!(e && e.data.prf); if (e && e.data.prf) for (var fk in e.data.prf) S.f.q['pf_' + fk] = e.data.prf[fk]; }
     if (false) {
       S.f.ps = {}; rows.forEach(function (id) {
         var size = e && e.data.ps && e.data.ps[id] > 0 ? e.data.ps[id] : eatPortionSize(db, c, d, id); if (!(size > 0)) return;
@@ -2776,10 +2789,12 @@ A.frac = function (el) {
   var inp = document.getElementById('q_' + k); if (inp) inp.value = nv;
   liveUpdate();
 };
+A.fxYes = function (el) { var m = el.getAttribute('data-m'), pn = planN(view(), S.sess.centre, S.date, m); if (pn == null) return; saveEntry('people', m, { n: pn, done: true }); S.f.fxa = S.f.fxa || {}; S.f.fxa[m] = 'yes'; S.f.q['fx_' + m] = pn; okSignal(); S.keepScroll = true; render(); };
+A.fxNo = function (el) { var m = el.getAttribute('data-m'); S.f.fxa = S.f.fxa || {}; S.f.fxa[m] = 'no'; S.keepScroll = true; render(); var i = document.getElementById('q_fx_' + m); if (i) try { i.focus({ preventScroll: true }); } catch (e) {} };
 A.fxSave = function (el) {
   var m = el.getAttribute('data-m'), n = eatNum(S.f.q['fx_' + m]);
-  if (n == null) { errSignal(); S.notice = 'Write how many people ate at ' + m.toLowerCase() + ', then press Save.'; render(); return; }
-  saveEntry('people', m, { n: Math.round(n), done: true }); S.f.q['fx_' + m] = Math.round(n); okSignal(); S.keepScroll = true; render();
+  if (n == null) { errSignal(); S.notice = 'Write the portions for ' + (m === 'Dinner' ? 'dinner' : m.toLowerCase()) + ', then press Save.'; render(); return; }
+  saveEntry('people', m, { n: Math.round(n), done: true }); S.f.q['fx_' + m] = Math.round(n); var pn = planN(view(), S.sess.centre, S.date, m); if (pn != null) { S.f.fxa = S.f.fxa || {}; S.f.fxa[m] = Math.round(n) === pn ? 'yes' : 'no'; } okSignal(); S.keepScroll = true; render();
 };
 A.fxClear = function (el) { var m = el.getAttribute('data-m'); saveEntry('people', m, { n: 0, skip: true }); var r = eatFixedDay(view(), S.sess.centre, S.date, m); S.f.q['fx_' + m] = r ? r.n : ''; S.keepScroll = true; render(); };
 A.step = function (el) {
@@ -2795,7 +2810,7 @@ function liveUpdate() {
   var pcm = document.getElementById('pcm'); if (pcm && S.scr === 'before') { var hadW = document.activeElement && document.activeElement.id === 'pcw'; pcm.innerHTML = cookedMatch(view()); if (hadW) { var w9 = document.getElementById('pcw'); if (w9) w9.focus(); } }
   if (S.scr === 'endweek' || S.scr === 'startweek') view().items.forEach(function (it) { var cv = document.getElementById('cv_' + it.id); if (cv) cv.innerHTML = countConvLine(it); });
   var bal = document.getElementById('bal'); if (bal && S.scr === 'after') { bal.innerHTML = balanceHtml(); var prn = eatNum(S.f.q.pr), pfs = document.querySelectorAll('[data-q^="pf_"]'); for (var pi = 0; pi < pfs.length; pi++) pfs[pi].placeholder = prn == null ? 0 : Math.round(prn); }
-  var dn = document.getElementById('din'); if (dn && S.scr === 'after') { var dv = dinnerPlanned(view(), S.sess.centre, S.date); if (dv != null) dn.innerHTML = dinnerSplit(dv, eatNum(S.f.q.pr), eatNum(S.f.q.gv)); }
+  var dn = document.getElementById('din'); if (dn && S.scr === 'after') { var dv = dinnerPlanned(view(), S.sess.centre, S.date); if (dv != null) dn.innerHTML = dinnerSplit(dv, eatNum(S.f.q.pr), eatNum(S.f.q.gv), S.f.when, dinWhere(view(), S.sess.centre, S.date)); }
   if (S.scr === 'endweek' || S.scr === 'startweek') { var st = eatStock(view(), S.sess.centre, S.f.date, S.scr === 'startweek'); view().items.forEach(function (it) { var box = document.getElementById('d_' + it.id); if (box && st[it.id]) box.innerHTML = endPill(it, st[it.id]); }); }
 }
 function qData() { var q = {}, nc = {}; for (var k in S.f.q) q[k] = eatNum(S.f.q[k]); for (k in S.f.nc) if (S.f.nc[k]) { nc[k] = true; q[k] = null; } return { q: q, nc: nc }; }
@@ -2825,8 +2840,9 @@ A.saveAfter = function () {
   var pr = afterPr(), prf = afterPrf();
   if (pr == null || pr < 0) { S.notice = 'Write the portions remained (0 if nothing remained).'; render(); return; }
   var da = { pr: Math.round(pr) }; if (prf) da.prf = prf;
-  var gv = eatNum(S.f.q.gv), din0 = dinnerPlanned(view(), S.sess.centre, S.date), room = Math.round(pr) - Math.min(din0 || 0, Math.round(pr));
-  if (gv != null && gv > room) { S.notice = 'The portions given away cannot be more than the ' + plural(room, 'portion', 'portions') + ' left' + (din0 != null ? ' after the dinner' : '') + '.'; render(); return; }
+  /* beta 1.43: the portions remained are always counted at the end of the day, after the last meal (the dinner included) */
+  da.when = 'end'; var gv = eatNum(S.f.q.gv), room = Math.round(pr);
+  if (gv != null && gv > room) { S.notice = 'The portions given away cannot be more than the ' + plural(room, 'portion', 'portions') + ' left.'; render(); return; }
   if (gv > 0) da.gv = Math.round(gv);
   saveEntry('dafter', '', da); saveDayNote(); setStepSkip('after', false); go('today');
 };
@@ -2908,7 +2924,7 @@ A.ovOpen = function (el) { S.ovC = el.getAttribute('data-id'); go('ovcentre'); }
 A.ovAll = function () { S.ovC = ''; go('overview'); };
 A.ovDay = function (el) { S.ovC = el.getAttribute('data-id'); S.ovD = el.getAttribute('data-d'); go('ovday'); };
 A.ovFold = function (el) {
-  var k = el.getAttribute('data-k'), st = el.getAttribute('data-p') ? (S.fo = S.fo || {}) : OVOPEN; st[k] = !st[k]; if (st === OVOPEN) KV.set('ovopen', OVOPEN); S.keepScroll = true; render();
+  var k = el.getAttribute('data-k'), st = (S.fo = S.fo || {}); st[k] = !st[k]; S.keepScroll = true; render();
   var b = document.querySelector('.ovfold__b[data-k="' + k + '"]'); if (b) try { b.focus({ preventScroll: true }); } catch (e) {}
 };
 A.ovFridge = function (el) { S.ovC = el.getAttribute('data-id'); S.week = el.getAttribute('data-w'); go('ovcentre'); };
