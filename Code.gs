@@ -1,6 +1,6 @@
 /* CYP EAT: the rules. The same text runs in the Google script (shared database), in the app (to show a change at once)
    and in the tests. Plain ES5 so it runs everywhere. */
-var EAT_VERSION = 'beta 1.42';
+var EAT_VERSION = 'beta 1.43';
 var EAT_MEALS = ['Breakfast', 'Lunch', 'Dinner'];
 /* the meals a centre can have now (20/11: breakfast is left out for now; old breakfast counts are still read) */
 var EAT_MEALS_ON = ['Lunch', 'Dinner'];
@@ -157,8 +157,10 @@ function eatPlaceMatch(db, text) {
    number written on that day (a people entry of that meal, finished), the number of the menu of the week, the fixed number of the centre */
 function eatFixedDay(db, centre, date, meal) {
   var fx = eatFixed(db, centre, meal); if (fx == null) return null;
-  var p = eatGet(db, 'people', centre, date, meal); if (p && !p.data.skip && p.data.done) return { n: eatPlates(p), from: 'day' };
-  var day = eatPlanDay(db, centre, date); if (day && day.p && day.p[meal] != null) return { n: day.p[meal], from: 'plan' };
+  var p = eatGet(db, 'people', centre, date, meal), day = eatPlanDay(db, centre, date), pn = day && day.p && day.p[meal] != null ? day.p[meal] : null;
+  /* beta 1.43: "the same as the menu of the week" answered Yes on the day is the number of the menu */
+  if (p && !p.data.skip && p.data.done) return { n: eatPlates(p), from: pn != null && eatPlates(p) === pn ? 'plan' : 'day' };
+  if (pn != null) return { n: pn, from: 'plan' };
   return { n: fx, from: 'fixed' };
 }
 function eatFixed(db, centre, meal) { var c = eatCentre(db, centre), n = c && c.fixed ? c.fixed[meal] : null; return c && c.meals.indexOf(meal) >= 0 && n > 0 ? n : null; }
@@ -337,7 +339,8 @@ function eatDayUse(db, centre, date) {
   if (a && a.data.pr != null) {
     /* counted after lunch: the dinner eats from these portions, what is beyond is left; counted at the end of the day (when 'end'):
        the dinner is already eaten, all these portions are left */
-    var atEnd = a.data.when === 'end', pr = a.data.pr, din = out.dinner || 0, dinEat = atEnd ? din : Math.min(din, pr);
+    /* beta 1.43: from 2/12/2026 always at the end of the day (Mauro wrote the 6 of that day after the dinner) */
+    var atEnd = a.data.when === 'end' || date >= '2026-12-02', pr = a.data.pr, din = out.dinner || 0, dinEat = atEnd ? din : Math.min(din, pr);
     out.remained = pr; out.atEnd = atEnd; out.dinnerShort = din > dinEat ? din - dinEat : 0; out.leftPortions = atEnd ? pr : pr - dinEat;
     if (out.base != null) { out.base = out.base - din + dinEat; out.plates = out.plates - din + dinEat; }
     if (atEnd && out.onLeft && out.base != null) out.base += out.onLeft;
