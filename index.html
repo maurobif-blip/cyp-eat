@@ -975,7 +975,7 @@ SCREENS.after = function () {
 /* beta 1.32 (Mauro, 2/12: "a comment section in the leftovers, so they comment anything unusual at the end of the day, for example
    Nkwazi didn't have enough to feed 144 people and had no leftovers"): one comment for the day of the centre, saved with the leftovers */
 function dayNoteCard() {
-  return card(field('Anything unusual today? (not required)', 'dn', '<textarea id="dn" class="cyp-input" data-f="dn" maxlength="600" rows="3" placeholder="For example: the food was not enough for everyone, nothing remained…">' + esc(S.f.dn || '') + '</textarea>') +
+  return card(field('Anything unusual today? Why?', 'dn', '<textarea id="dn" class="cyp-input" data-f="dn" maxlength="600" rows="3" placeholder="For example: the food was not enough for everyone, nothing remained…">' + esc(S.f.dn || '') + '</textarea>') +
     small('The office reads it with the numbers of the day.'));
 }
 function dayNoteText(db, c, d) { var n = eatGet(db, 'dnote', c, d, ''); return n && n.data && n.data.t ? n.data.t : ''; }
