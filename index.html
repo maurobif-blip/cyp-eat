@@ -153,6 +153,8 @@ img.photo.rdimg.rdbig { max-height: 70vh; }
 /* beta 1.29: the wordmark is the way home */
 .eat-home { border: 0; padding: 0; background: none; cursor: pointer; font: inherit; line-height: 0; min-height: 48px; display: flex; align-items: center; flex: none; }
 .eat-home:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+/* beta 1.33: a quick second press on a button never zooms the page (presses repeated by hands that shake) */
+button, a, label, select, input, textarea, [data-a] { touch-action: manipulation; }
 </style>
 </head>
 <body>
@@ -524,6 +526,9 @@ function render() {
   if (w && w.textContent && w.scrollWidth > w.clientWidth + 1) app.querySelector('main').insertAdjacentHTML('afterbegin', '<p class="heading-3 place">' + w.innerHTML + '</p>');
   /* a new screen starts at the top; the same screen stays where the person is */
   if (S.backY != null) window.scrollTo(0, S.backY); else if (S.keepScroll || same) window.scrollTo(0, y); else window.scrollTo(0, 0);
+  /* beta 1.33: a new red message is at the top of the page; after Save at the bottom it was out of sight and the press seemed lost */
+  if (S.notice && S.notice !== S.noticeSeen) { var nb = app.querySelector('main .cyp-banner--danger'); if (nb && nb.getBoundingClientRect().top < 64) window.scrollTo(0, 0); else if (nb && nb.getBoundingClientRect().bottom > window.innerHeight) window.scrollTo(0, 0); }
+  S.noticeSeen = S.notice;
   S.backY = null;
   /* numbers count once, when their page or chapter comes in */
   if (fresh || S.anim) countUp(app); S.anim = '';
@@ -551,9 +556,17 @@ if (window.visualViewport) { window.visualViewport.addEventListener('resize', vv
 function closeModal() { S.modal = null; drawModal(); if (S.waiting) render(); }
 var NAV = { plan: 'week', today: 'today', people: 'people', menu: 'today', before: 'today', after: 'today', week: 'week', startweek: 'week', endweek: 'week', deliveries: 'week', note: 'week', overview: 'overview', ovcentre: 'overview', ovday: 'overview', settings: 'settings', setsec: 'settings', deliver: 'deliver', snap: 'snap', more: 'more' };
 /* More remembers the page the person came from and what was written on it: a comment is about that page, and Back returns to it with nothing lost */
+/* beta 1.33: the steps given to the Back of the phone. A page of the bar (and the two choices of Deliveries) is the top: the phone keeps no
+   step there, so its Back closes the app, except with Enter data, where one step goes back to the choice of the day. Before, every page
+   opened from the bar left a step, and the phone needed one press for nothing for each */
+function isTop(scr) { return !!S.sess && (navItems().some(function (x) { return x[0] === scr; }) || (S.sess.mode === 'delivery' && scr === 'snap')); }
+function topHistory() {
+  S.hist = []; var t = S.sess.mode === 'entry' ? 1 : 0, d = S.depth || 0;
+  try { if (d > t) { S.popSkip = true; history.go(t - d); } else if (d < t) history.pushState({ eat: 1 }, ''); S.depth = t; } catch (e) { S.popSkip = false; }
+}
 /* beta 1.30: the place on the page is kept when another page opens over it, and found again with Back */
-function go(scr, back) { S.scrollAt = S.scrollAt || {}; if (S.scr) S.scrollAt[S.scr] = window.scrollY; S.backY = back && S.scrollAt[scr] != null ? S.scrollAt[scr] : null; if (!back && S.sess && S.scr && S.scr !== scr) { S.hist = (S.hist || []).concat([S.scr]).slice(-20); try { history.pushState({ eat: 1 }, ''); } catch (e) {} }
-  peopleFlush(); if (scr === 'settings') S.setSec = ''; if (scr === 'more' && S.scr !== 'more') { S.from = S.scr; S.keepF = S.f; } S.scr = scr; S.f = {}; S.msg = ''; S.notice = ''; S.good = ''; enter(scr); render(); }
+function go(scr, back) { S.scrollAt = S.scrollAt || {}; if (S.scr) S.scrollAt[S.scr] = window.scrollY; S.backY = back && S.scrollAt[scr] != null ? S.scrollAt[scr] : null; if (S.sess && S.scr && S.scr !== scr) { if (isTop(scr)) topHistory(); else if (!back) { S.hist = (S.hist || []).concat([S.scr]).slice(-20); try { history.pushState({ eat: 1 }, ''); S.depth = (S.depth || 0) + 1; } catch (e) {} } }
+  peopleFlush(); if (S.scr === 'after' && scr !== 'after' && typeof saveDayNote === 'function') saveDayNote(); if (scr === 'settings') S.setSec = ''; if (scr === 'more' && S.scr !== 'more') { S.from = S.scr; S.keepF = S.f; } S.scr = scr; S.f = {}; S.msg = ''; S.notice = ''; S.good = ''; enter(scr); render(); }
 
 function backFromMore(msg) {
   var to = S.from && SCREENS[S.from] ? S.from : (S.sess.mode === 'admin' ? 'overview' : (S.sess.mode === 'delivery' ? 'deliver' : 'today'));
@@ -843,7 +856,7 @@ SCREENS.today = function () {
     (left ? stepRow('4', 'Leftovers', a ? 'Saved' : (noAfter ? 'Leftovers not counted. They can still be added.' : 'After the count: what is left at the end of the day'), 'after', state(a, noAfter)) : ''));
   out += card(h3(dayName(d)) + dayFacts(db, c, d), 'data-day');
   /* Daniela, 26/11: undo what was written today, and a day when nobody of the team was at the centre */
-  var any = ['people', 'staff', 'dmenu', 'dbefore', 'dafter', 'dskip', 'dnote'].some(function (t) { return db.entries.some(function (e) { return !e.del && e.type === t && e.centre === c && e.date === d; }); });
+  var any = EAT_DAY_TYPES.some(function (t) { return db.entries.some(function (e) { return !e.del && e.type === t && e.centre === c && e.date === d; }); });
   if (d === todayStr() && any) out += btn('Undo the data of today', 'data-a="undoAsk"', 'block', 'undo');
   out += btn('I was not present at the centre ' + (d === todayStr() ? 'today' : 'this day'), 'data-a="absentAsk"', 'no');
   return out;
@@ -958,7 +971,7 @@ SCREENS.after = function () {
 /* beta 1.32 (Mauro, 2/12: "a comment section in the leftovers, so they comment anything unusual at the end of the day, for example
    Nkwazi didn't have enough to feed 144 people and had no leftovers"): one comment for the day of the centre, saved with the leftovers */
 function dayNoteCard() {
-  return card(field('Anything unusual today? (not required)', 'dn', '<textarea id="dn" class="cyp-input" data-f="dn" maxlength="600" rows="3" placeholder="For example: the food was not enough for everyone, nothing remained">' + esc(S.f.dn || '') + '</textarea>') +
+  return card(field('Anything unusual today? (not required)', 'dn', '<textarea id="dn" class="cyp-input" data-f="dn" maxlength="600" rows="3" placeholder="For example: the food was not enough for everyone, nothing remained…">' + esc(S.f.dn || '') + '</textarea>') +
     small('The office reads it with the numbers of the day.'));
 }
 function dayNoteText(db, c, d) { var n = eatGet(db, 'dnote', c, d, ''); return n && n.data && n.data.t ? n.data.t : ''; }
@@ -1640,6 +1653,7 @@ var RMG = [
   ['before', 'Quantities', ['dbefore', 'before'], 'scale'],
   ['after', 'Leftovers', ['dafter', 'after'], 'box'],
   ['skip', 'Steps marked as not done', ['dskip', 'skip'], 'food'],
+  ['dnote', 'Comment of the day', ['dnote'], 'msg'],
   ['stock', 'Stock count', ['endweek', 'startweek', 'received'], 'week']
 ];
 function rmOn(id) { var v = (S.f.rt || {})[id]; return v == null ? id !== 'stock' : !!v; }
@@ -2043,7 +2057,7 @@ function signOut(msg) { S.hist = []; S.sess = null; KV.del('sess'); S.scr = 'sig
 /* ===================== actions ===================== */
 var A = {};
 /* beta 1.30: a part of Settings is a page: Back (and the Back of the phone) comes back to the list */
-A.setSec = function (el) { var s2 = el.getAttribute('data-s'); if (!s2) return S.scr === 'setsec' ? A.histBack() : go('settings'); S.setSec = s2; go('setsec'); };
+A.setSec = function (el) { var s2 = el.getAttribute('data-s'); if (!s2) return S.scr === 'setsec' && backTarget() ? A.histBack() : go('settings'); S.setSec = s2; go('setsec'); };
 SCREENS.setsec = function () { return S.setSec ? SCREENS.settings() : title('Settings'); };
 A.rmCentre = function (el) { S.f.rc = el.value; S.f.rt = {}; S.good = ''; S.keepScroll = true; render(); };
 A.rmDay = function (el) { if (eatIsDate(el.value) && el.value <= todayStr()) { S.f.rd = el.value; S.f.rt = {}; } S.good = ''; S.keepScroll = true; render(); };
@@ -2801,9 +2815,12 @@ A.home = function () {
   var m = S.sess.mode, to = m === 'admin' ? 'overview' : (m === 'delivery' ? 'snap' : (S.sess.centre ? 'today' : 'centre'));
   if (m === 'admin') { S.ovC = ''; S.ovD = ''; S.scrollAt = {}; }
   if (m === 'delivery') S.dv = { step: 'start' };
-  S.hist = []; go(to, true); try { window.scrollTo(0, 0); } catch (e) {}
+  S.hist = []; if (S.scr === to) render(); else go(to, true); try { window.scrollTo(0, 0); } catch (e) {}
 };
-A.histBack = function () {
+/* beta 1.33: the Back of the page and the Back of the phone walk the same history. Before, the Back of the page left the step of the phone
+   behind, and the phone then needed one press for nothing (S.depth counts the steps given to the phone; see topHistory) */
+A.histBack = function () { if ((S.depth || 0) > 0 && backTarget()) { try { history.back(); return; } catch (e) {} } backStep(); };
+function backStep() {
   var to = backTarget(); if (!to) return;
   if (to === 'signin') return signOut('');
   if (to === 'day') { askDay(true); S.hist = []; if (!DAYSCR[S.scr]) return go('today', true); return render(); }
@@ -2812,7 +2829,7 @@ A.histBack = function () {
   if (S.hist) S.hist.pop();
   go(to, true);
 };
-window.addEventListener('popstate', function () { if (S.sess && !S.modal && backTarget()) A.histBack(); });
+window.addEventListener('popstate', function () { if (S.popSkip) { S.popSkip = false; return; } S.depth = Math.max(0, (S.depth || 0) - 1); if (S.sess && !S.modal && backTarget()) backStep(); });
 A.cleft = function (el) { var c = eatCentre(view(), el.getAttribute('data-id')); queue({ kind: 'centre_left', cid: c.id, on: !c.left }); S.keepScroll = true; render(); };
 A.cmeal = function (el) {
   var c = eatCentre(view(), el.getAttribute('data-id')), m = el.getAttribute('data-m'), ms = c.meals.slice(), i = ms.indexOf(m);
@@ -3024,7 +3041,8 @@ function exportXlsx() {
 /* ===================== events ===================== */
 document.addEventListener('click', function (ev) {
   var el = ev.target.closest('[data-a]'); if (!el || el.disabled) return;
-  var a = el.getAttribute('data-a'); if (A[a]) { ev.preventDefault(); A[a](el); }
+  /* each press may show its red message again (the same words after a second Save) */
+  var a = el.getAttribute('data-a'); if (A[a]) { ev.preventDefault(); S.noticeSeen = null; A[a](el); }
 });
 /* a table row that opens a record takes Enter and Space like a button */
 document.addEventListener('keydown', function (ev) {
@@ -3076,6 +3094,8 @@ setInterval(function () { if (S.sess) newDay(); }, 60000);
 
 
 function boot() {
+  /* the app puts each page where it was (go, render); the browser must not move it again after Back */
+  try { if ('scrollRestoration' in history) history.scrollRestoration = 'manual'; } catch (e) {}
   readLink();
   if ('serviceWorker' in navigator && location.protocol === 'https:') { try { navigator.serviceWorker.register('sw.js').catch(function () {}); } catch (e) {} }
   if (!S.cfg) { S.scr = 'nolink'; return render(); }

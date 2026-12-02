@@ -1,6 +1,6 @@
 /* CYP EAT: the rules. The same text runs in the Google script (shared database), in the app (to show a change at once)
    and in the tests. Plain ES5 so it runs everywhere. */
-var EAT_VERSION = 'beta 1.32';
+var EAT_VERSION = 'beta 1.33';
 var EAT_MEALS = ['Breakfast', 'Lunch', 'Dinner'];
 /* the meals a centre can have now (20/11: breakfast is left out for now; old breakfast counts are still read) */
 var EAT_MEALS_ON = ['Lunch', 'Dinner'];
@@ -17,6 +17,10 @@ var EAT_ALT = { bea: { unit: 'buckets', one: 'bucket' } };
 var EAT_OTHER = 'oth';
 /* beta 1.32 (Mauro, 2/12: "a comment section in the leftovers, so they comment anything unusual at the end of the day"): dnote, the comment of the day of a centre */
 var EAT_TYPES = ['people', 'menu', 'before', 'after', 'skip', 'received', 'endweek', 'note', 'startweek', 'dmenu', 'dbefore', 'dafter', 'dskip', 'plan', 'staff', 'dnote'];
+/* the types written for one meal; all the others are for a day, a week or a note, without a meal */
+var EAT_MEAL_TYPES = ['people', 'menu', 'before', 'after', 'skip'];
+/* what who counts writes for one day of a centre (taken out together by "undo the data of today") */
+var EAT_DAY_TYPES = ['people', 'staff', 'dmenu', 'dbefore', 'dafter', 'dskip', 'dnote'];
 /* the food is counted for the whole day: dmenu (all meals at once), dbefore (quantities for today), dafter (left at the end of the day), dskip.
    The old types menu, before, after, skip (one meal) are still read. */
 /* protein of the day on the weekly canteen sheet: Sun..Sat */
@@ -629,8 +633,8 @@ function eatApply(db, mode, op, nowIso, info) {
     if (e.type === 'plan' && eatMonday(e.date) !== e.date) return { ok: false, error: 'fields' };
     if (e.date > (e.type === 'plan' ? eatAddDays(eatToday(nowIso), 7) : eatToday(nowIso))) return { ok: false, error: 'future' };
     var meal = e.meal || '';
-    if (['people', 'menu', 'before', 'after', 'skip'].indexOf(e.type) >= 0 && EAT_MEALS.indexOf(meal) < 0) return { ok: false, error: 'meal' };
-    if (['received', 'endweek', 'note', 'startweek', 'dmenu', 'dbefore', 'dafter', 'dskip', 'plan', 'staff', 'dnote'].indexOf(e.type) >= 0) meal = '';
+    if (EAT_MEAL_TYPES.indexOf(e.type) >= 0 && EAT_MEALS.indexOf(meal) < 0) return { ok: false, error: 'meal' };
+    if (EAT_MEAL_TYPES.indexOf(e.type) < 0) meal = '';
     var key = eatKey(e.type, e.centre, e.date, meal);
     /* a delivery note is one paper note: its number is the key, whatever the centre or the date */
     if (e.type === 'note') { var no = eatNoteNo((e.data || {}).no); if (!no) return { ok: false, error: 'note_no' }; key = 'note|' + no; }
@@ -658,7 +662,7 @@ function eatApply(db, mode, op, nowIso, info) {
   if (k === 'day_undo') {
     if (mode !== 'entry' && mode !== 'admin') return { ok: false, error: 'rights' };
     var uc = eatCentre(db, op.centre); if (!uc || uc.place || op.date !== eatToday(nowIso)) return { ok: false, error: 'fields' };
-    var ut = ['people', 'staff', 'dmenu', 'dbefore', 'dafter', 'dskip', 'dnote'], ugone = [];
+    var ut = EAT_DAY_TYPES, ugone = [];
     for (i = 0; i < db.entries.length; i++) { var ue = db.entries[i]; if (ue.del || ue.centre !== op.centre || ue.date !== op.date || ut.indexOf(ue.type) < 0) continue; ue.del = true; bump(ue); ugone.push(ue); }
     if (ugone.length) { info.gone = (info.gone || []).concat(ugone); info.audit.push({ time: nowIso, who: eatText(op.byName, 60) || 'Enter data', action: 'Day undone', detail: uc.name + ' ' + op.date + ': ' + ugone.length + ' entries' }); }
     return { ok: true, removed: ugone.length };
