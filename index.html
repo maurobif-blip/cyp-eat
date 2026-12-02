@@ -322,7 +322,9 @@ function sync() {
   var ops = S.queue.slice(0, 40), sent = {};
   ops.forEach(function (o) { sent[o.id] = 1; });
   var full = S.fullNext;
-  return post({ action: 'sync', mode: S.sess.mode, cred: S.sess.cred, since: full || !S.server ? 0 : S.server.rev || 0, ops: ops }).then(function (res) {
+  /* beta 1.36: a request that never answers (weak network, Ndola 2/12) gives up after SYNC_MS; before, it left S.syncing on and nothing
+     more was sent until the app was opened again. A change sent twice is harmless: each one has its id and its key */
+  return post({ action: 'sync', mode: S.sess.mode, cred: S.sess.cred, since: full || !S.server ? 0 : S.server.rev || 0, ops: ops }, window.SYNC_MS || 60000).then(function (res) {
     S.syncing = false; S.online = true;
     if (!res || !res.ok) {
       if (res && (res.error === 'pin' || res.error === 'empty')) { signOut('The PIN has changed. Sign in again.'); }
