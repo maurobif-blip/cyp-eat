@@ -181,6 +181,16 @@ var S = {
   scr: '', date: '', meal: '', f: {}, pin: '', msg: '', notice: '', modal: null, busy: false, online: navigator.onLine, lastSync: '', syncing: false,
   week: '', item: 'mm', installEvt: null
 };
+/* beta 1.37 (QA of the use without internet, 2/12): each change waiting carries the database (db, the code of its link) and the access that
+   made it (mode, qcred; the link in qdb: names of their own, so they never clash with a field of the change itself, like the cred of pin_set). It is sent with those, also after Change access, Sign out or another link: before, a change made with Enter data and
+   sent after the Deliveries sign-in was refused and thrown away, and another link emptied the list. The list is read again from the
+   storage of the phone before each change, so two open tabs no longer write over each other's list. */
+function keepLink(cfg) { if (!cfg) return; var m = KV.get('links', {}); m[linkCode(cfg)] = cfg; KV.set('links', m); }
+function linkCfg(id) { if (!id || (S.cfg && linkCode(S.cfg) === id)) return S.cfg; return KV.get('links', {})[id] || null; }
+function qFresh() { S.queue = KV.get('queue', []); return S.queue; }
+/* a change for the access signed in now, on this link */
+/* (the access signed in now has the newest PIN of its kind: a change made before a PIN change goes with it) */
+function qMine(o) { return !!S.sess && !!S.cfg && (!o.qdb || o.qdb === linkCode(S.cfg)) && o.mode === S.sess.mode; }
 var V = null; /* what the screens show: the copy from the server plus the changes still waiting */
 var HIDDEN_ITEMS = ['veg'];
 function view() {
@@ -188,7 +198,8 @@ function view() {
   var src = S.server || { rev: 0, settings: {}, names: [], centres: eatDefaultCentres(), items: eatDefaultItems(), entries: [], comments: [] };
   var db = JSON.parse(JSON.stringify(src));
   db.opIds = []; db.settings = db.settings || {};
-  for (var i = 0; i < S.queue.length; i++) { try { eatApply(db, S.queue[i].mode, S.queue[i], nowIso(), null); } catch (e) {} }
+  var here = S.cfg ? linkCode(S.cfg) : '';
+  for (var i = 0; i < S.queue.length; i++) { if (S.queue[i].qdb && S.queue[i].qdb !== here) continue; try { eatApply(db, S.queue[i].mode, S.queue[i], nowIso(), null); } catch (e) {} }
   /* Daniela, 26/11: "vegetables we don't care for now": hidden from every screen, the data stays */
   db.items = db.items.filter(function (it) { return HIDDEN_ITEMS.indexOf(it.id) < 0; });
   V = db; return V;
@@ -280,7 +291,9 @@ function parseLink(text) {
 function linkCode(cfg) { return btoa(cfg.url + '|' + cfg.key).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }
 function useLink(cfg) {
   if (S.cfg && S.cfg.url === cfg.url && S.cfg.key === cfg.key) return;
-  S.cfg = cfg; KV.set('cfg', cfg); S.server = null; KV.del('server'); S.queue = []; KV.set('queue', []); S.sess = null; KV.del('sess'); changed();
+  /* the changes waiting for the old link stay, and go to it (beta 1.37) */
+  keepLink(S.cfg); keepLink(cfg);
+  S.cfg = cfg; KV.set('cfg', cfg); S.server = null; KV.del('server'); S.sess = null; KV.del('sess'); changed();
 }
 function isStandalone() { return (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone === true; }
 /* the app put on the home screen opens its own address: it must carry the link, because on iPhone it does not see what Safari saved */
@@ -298,9 +311,9 @@ function readLink() {
   try { history.replaceState(null, '', location.pathname + (S.cfg && !isStandalone() ? '?db=' + linkCode(S.cfg) : '')); } catch (e) {}
   setManifest();
 }
-function post(req, ms) {
-  req.key = S.cfg.key;
-  var p = fetch(S.cfg.url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(req), redirect: 'follow' }).then(function (r) { return r.json(); });
+function post(req, ms, cfg) {
+  cfg = cfg || S.cfg; req.key = cfg.key;
+  var p = fetch(cfg.url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(req), redirect: 'follow' }).then(function (r) { return r.json(); });
   if (!ms) return p;
   return Promise.race([p, new Promise(function (ok, no) { setTimeout(function () { no(new Error('timeout')); }, ms); })]);
 }
@@ -317,23 +330,33 @@ function hello() {
 var syncTimer = null;
 function syncSoon() { clearTimeout(syncTimer); syncTimer = setTimeout(sync, 400); }
 function sync() {
-  if (!S.cfg || !S.sess || S.syncing) return Promise.resolve();
+  if (!S.cfg || S.syncing) return Promise.resolve();
+  qFresh();
+  if (!S.sess) return sendOthers();
   S.syncing = true;
-  var ops = S.queue.slice(0, 40), sent = {};
+  /* beta 1.37: changes made before a PIN change of this access go first, with the PIN they were made with (the Overview changing its own PIN);
+     the next ones with the PIN of now */
+  var mine = S.queue.filter(qMine), c0 = (mine[0] && mine[0].qcred) || S.sess.cred, ops = [], sent = {};
+  for (var qi = 0; qi < mine.length && ops.length < 40; qi++) { if ((mine[qi].qcred || S.sess.cred) !== c0) break; ops.push(mine[qi]); }
   ops.forEach(function (o) { sent[o.id] = 1; });
   var full = S.fullNext;
   /* beta 1.36: a request that never answers (weak network, Ndola 2/12) gives up after SYNC_MS; before, it left S.syncing on and nothing
      more was sent until the app was opened again. A change sent twice is harmless: each one has its id and its key */
-  return post({ action: 'sync', mode: S.sess.mode, cred: S.sess.cred, since: full || !S.server ? 0 : S.server.rev || 0, ops: ops }, window.SYNC_MS || 60000).then(function (res) {
-    S.syncing = false; S.online = true;
+  return post({ action: 'sync', mode: S.sess.mode, cred: c0, since: full || !S.server ? 0 : S.server.rev || 0, ops: ops }, window.SYNC_MS || 60000).then(function (res) {
+    S.syncing = false; S.online = true; S.slowNet = false;
     if (!res || !res.ok) {
+      /* the PIN those changes were made with is not valid any more: they go once more with the PIN of now (one try, no lock) */
+      if (res && res.error === 'pin' && c0 !== S.sess.cred) { qFresh(); S.queue.forEach(function (o) { if (sent[o.id]) o.qcred = S.sess.cred; }); KV.set('queue', S.queue); setTimeout(sync, 200); return; }
       if (res && (res.error === 'pin' || res.error === 'empty')) { signOut('The PIN has changed. Sign in again.'); }
       else if (res && res.error === 'locked') S.notice = 'Too many wrong PINs. Wait one minute.';
+      /* beta 1.37: any other answer of the database is said, not left as "Sending" for ever */
+      else S.syncErr = (res && res.error) || 'no answer';
       bgRender(); return;
     }
+    S.syncErr = '';
     var bad = (res.results || []).filter(function (r) { return !r.ok; });
-    if (bad.length) S.notice = plural(bad.length, 'change was', 'changes were') + ' refused by the database (' + bad.map(function (b) { return b.error; }).join(', ') + ').';
-    S.queue = S.queue.filter(function (o) { return !sent[o.id]; }); KV.set('queue', S.queue);
+    if (bad.length) refusedSay(bad);
+    qFresh(); S.queue = S.queue.filter(function (o) { return !sent[o.id]; }); KV.set('queue', S.queue);
     var sv = S.server || { rev: 0, entries: [], comments: [] };
     if (res.full) { sv.entries = res.entries; sv.comments = res.comments || []; }
     else {
@@ -349,12 +372,42 @@ function sync() {
     if ('reader' in res) S.reader = !!res.reader;
     if (res.backup) S.backup = res.backup;
     S.server = sv; saveServer(); changed(); S.lastSync = nowIso(); if (full) S.fullNext = false;
-    if (S.queue.length) setTimeout(sync, 200);
+    if (S.queue.some(qMine)) setTimeout(sync, 200); else sendOthers();
     bgRender();
-  }).catch(function () { S.syncing = false; S.online = false; bgRender(); });
+  }).catch(function (e) {
+    /* beta 1.37: no answer in time is a slow connection, not "no internet"; the next try comes sooner */
+    S.syncing = false; if (e && e.message === 'timeout') { S.slowNet = true; setTimeout(sync, 10000); } else S.online = false; bgRender();
+  });
+}
+/* the database refused some changes: said in words, and kept apart on the phone (eat-refused) so nothing is lost without a trace */
+function refusedSay(bad) {
+  var ids = {}; bad.forEach(function (b) { ids[b.id] = b.error; });
+  var keep = KV.get('refused', []).concat(S.queue.filter(function (o) { return ids[o.id]; }).map(function (o) { return { op: o, error: ids[o.id], at: nowIso() }; })).slice(-50); KV.set('refused', keep);
+  S.notice = plural(bad.length, 'change was', 'changes were') + ' not saved: the database refused ' + (bad.length === 1 ? 'it' : 'them') + ' (' + bad.map(function (b) { return b.error; }).join(', ') + '). Tell the office.';
+}
+/* beta 1.37: the changes of another access or another link, sent with their own access, without taking anything back */
+function sendOthers() {
+  if (S.othersBusy || !navigator.onLine) return Promise.resolve();
+  var stuck = KV.get('qstuck', {});
+  var rest = qFresh().filter(function (o) { return !qMine(o) && o.qcred && linkCfg(o.qdb) && !stuck[(o.qdb || '') + '|' + o.mode + '|' + o.qcred]; }); if (!rest.length) return Promise.resolve();
+  /* one database and one access at a time, with the newest PIN this phone has for that access */
+  var o0 = rest[0], cfg = linkCfg(o0.qdb), all = rest.filter(function (o) { return (o.qdb || '') === (o0.qdb || '') && o.mode === o0.mode; }), cred = all[all.length - 1].qcred, grp = all.slice(0, 40), sent = {};
+  grp.forEach(function (o) { sent[o.id] = 1; });
+  S.othersBusy = true;
+  return post({ action: 'sync', mode: o0.mode, cred: cred, since: 1e15, ops: grp }, window.SYNC_MS || 60000, cfg).then(function (res) {
+    S.othersBusy = false;
+    /* beta 1.37 (QA): the PIN of that access changed: never tried again from here (each try counted as a wrong PIN and locked the access
+       for everyone); the changes go when that access signs in again on this phone */
+    if (res && res.error === 'pin') { stuck[(o0.qdb || '') + '|' + o0.mode + '|' + cred] = 1; KV.set('qstuck', stuck); bgRender(); return setTimeout(sendOthers, 200); }
+    if (!res || !res.ok) return;   /* tried again at the next round (every 30 s, and when the internet comes back) */
+    var bad = (res.results || []).filter(function (r) { return !r.ok; }); if (bad.length) refusedSay(bad);
+    qFresh(); S.queue = S.queue.filter(function (o) { return !sent[o.id]; }); KV.set('queue', S.queue); changed(); bgRender();
+    setTimeout(sendOthers, 200);
+  }).catch(function () { S.othersBusy = false; });
 }
 function queue(op) {
-  op.id = op.id || uid(); op.mode = S.sess.mode;
+  qFresh();
+  op.id = op.id || uid(); op.mode = S.sess.mode; op.qcred = S.sess.cred; if (S.cfg) { op.qdb = linkCode(S.cfg); keepLink(S.cfg); }
   S.queue.push(op); KV.set('queue', S.queue); changed(); syncSoon();
 }
 /* the name of the person signed in: as it is in the list now (the overview may have corrected it) */
@@ -470,13 +523,23 @@ function placeClass(id) { return PLACE_CLASS[id] || 'cyp-c-other'; }
 
 /* the pages go at the bottom on a phone and in a second row of the bar on a computer */
 var WIDE = window.matchMedia ? window.matchMedia('(min-width: 900px)') : { matches: false }; /* screen-computer of the design system */
+/* what waits on this phone, in words: "2 changes and 1 photo" */
+function waitWords() { var n = S.queue.length, ph = (typeof OUT !== 'undefined' && OUT.list) ? OUT.list.length : 0; return [n ? plural(n, 'change', 'changes') : '', ph ? plural(ph, 'photo', 'photos') : ''].filter(Boolean).join(' and '); }
+/* the changes waiting for an access whose PIN changed: they go when that access signs in again here */
+function stuckWords() {
+  var st = KV.get('qstuck', {}), by = {}; S.queue.forEach(function (o) { if (o.qcred && st[(o.qdb || '') + '|' + o.mode + '|' + o.qcred]) by[o.mode] = (by[o.mode] || 0) + 1; });
+  return Object.keys(by).map(function (m) { return plural(by[m], 'change', 'changes') + ' of ' + ({ entry: 'Enter data', delivery: 'Deliveries', admin: 'Overview' }[m] || m); }).join(', ');
+}
+/* the changes and the photos still on this phone, of every access */
+function waitingCount() { return S.queue.length + ((typeof OUT !== 'undefined' && OUT.list) ? OUT.list.length : 0); }
 function hasNav() { return !!(S.sess && NAV[S.scr]); }
 /* The app bar: wordmark, where the person is, and the state of the data with its word. Nothing else: Comment, Change and Sign out are under More.
    Without internet the banner stays under the bar. The first screens have no bar. */
 function whereText() { var m = S.sess.mode; return m === 'admin' ? 'Overview' : (m === 'delivery' ? 'Deliveries' : (S.sess.centre ? centreName(S.sess.centre) + ', ' + (S.meal || countMeals()[0] || 'Lunch').toLowerCase() : 'Enter data')); }
 function topBar() {
   if (!S.sess) return '';
-  var st = !S.online ? ['wifioff', 'Offline'] : (S.queue.length ? ['sync', 'Sending'] : ['okc', 'Saved']);
+  /* beta 1.37: the photos waiting count too; a slow connection and an answer of the database that is not yes are said */
+  var wait = waitingCount(), st = !S.online ? ['wifioff', 'Offline'] : (S.syncErr && wait ? ['alert', 'Not sent'] : (wait ? ['sync', S.slowNet ? 'Slow' : 'Sending'] : ['okc', 'Saved']));
   return '<header class="hdr"><div class="cyp-appbar cyp-appbar--fixed">' +
     /* beta 1.29 (Mauro, 1/12: "quando premi sul logo in alto a sinistra devo ritornare in home"): the wordmark opens the first page of the access */
     '<button class="eat-home" data-a="home" aria-label="CYP EAT: back to the first page"><span class="cyp-appbar__plate"><img src="' + LOGO + '" alt="" width="133" height="28"></span></button><span class="cyp-appbar__where">' + esc(whereText()) + '</span>' +
@@ -485,7 +548,8 @@ function topBar() {
     /* beta 1.7 (comment of 26/11 from the overview): back to the page with the three accesses, top right; the More page is gone */
     '<button class="cyp-appbar__action" data-a="switchAsk" aria-label="Change access: back to the first page">' + ic('logout') + '</button>' +
     (S.cfg ? '<span class="cyp-appbar__sync" role="status">' + ic(st[0]) + '<span class="synct">' + st[1] + '</span></span>' : '') + '</div>' + (WIDE.matches && hasNav() ? navBar(true) : '') + '' +
-    (S.cfg && !S.online ? banner('warn', 'No internet. Saved on this ' + deviceWord() + '. It will send by itself.' + (S.queue.length ? ' ' + S.queue.length + ' to send.' : '')) : '') + '</header>';
+    (S.cfg && !S.online ? banner('warn', 'No internet. Saved on this ' + deviceWord() + '. It will send by itself.' + (wait ? ' ' + wait + ' to send.' : '')) : '') +
+    (S.cfg && S.online && S.syncErr && wait ? banner('danger', wait + ' not sent: the database answered "' + esc(S.syncErr) + '". It tries again by itself. If it stays, tell the office.') : '') + '</header>';
 }
 function centreName(id) { var c = eatCentre(view(), id); return c ? shown(c.name) : id; }
 function centreMeals() { var c = eatCentre(view(), S.sess.centre); return c ? c.meals : ['Lunch']; }
@@ -642,6 +706,9 @@ SCREENS.signin = function () {
   return projectLogo() + title('Sign in') + installBox() +
     modeBtn('entry', 'food', 'Enter data', 'Food and people', true) + modeBtn('delivery', 'truck', 'Deliveries', 'Photo of the delivery note') + modeBtn('admin', 'chart', 'Overview', 'All centres') +
     (S.online ? '' : banner('warn', 'No internet. You can sign in only on a phone where you already signed in with internet.')) +
+    /* beta 1.37: what is still on this phone goes by itself, whoever signs in */
+    (waitingCount() ? banner('', waitWords() + ' made on this ' + deviceWord() + ' ' + (waitingCount() === 1 ? 'is' : 'are') + ' waiting to be sent. ' + (waitingCount() === 1 ? 'It goes' : 'They go') + ' by ' + (waitingCount() === 1 ? 'itself' : 'themselves') + ', with the access that made ' + (waitingCount() === 1 ? 'it' : 'them') + '.' +
+      (stuckWords() ? ' Waiting for a sign in with the new PIN: ' + stuckWords() + '.' : '')) : '') +
     '<p class="small muted center">CYP EAT ' + EAT_VERSION + '</p>';
 };
 /* the three accesses: the one most people use is the main button */
@@ -2103,10 +2170,10 @@ function outStore(mode, fn, done) {
     };
   } catch (e) { end(null, true); }
 }
-function outDraw() { if (S.sess && (S.scr === 'snap' || S.scr === 'deliver')) bgRender(); }
+function outDraw() { if (S.sess || S.scr === 'signin') bgRender(); }   /* beta 1.37: the bar and the sign-in count follow the photos on every screen */
 /* a new picture: kept first, then sent. If the phone cannot keep it, it stays in the open app and the screen says so */
 function outAdd(data, cb) {
-  var rec = { id: uid(), at: nowIso() };
+  var rec = { id: uid(), at: nowIso(), mode: S.sess ? S.sess.mode : '', cred: S.sess ? S.sess.cred : '', db: S.cfg ? linkCode(S.cfg) : '' }; keepLink(S.cfg);
   outStore('readwrite', function (st) { return st.put(data, rec.id); }, function (res, fail) {
     if (fail) { OUT.mem[rec.id] = data; OUT.noKeep = true; }
     OUT.list.push(rec); KV.set('out', OUT.list);
@@ -2117,21 +2184,24 @@ function outAdd(data, cb) {
 function outData(id, cb) { if (OUT.mem[id]) return cb(OUT.mem[id]); outStore('readonly', function (st) { return st.get(id); }, function (res) { cb(res || null); }); }
 function outDrop(id) { delete OUT.mem[id]; OUT.list = OUT.list.filter(function (x) { return x.id !== id; }); KV.set('out', OUT.list); outStore('readwrite', function (st) { return st['delete'](id); }, function () {}); }
 function outFlush() {
-  if (OUT.busy || !OUT.list.length || !S.cfg || !S.sess || S.sess.mode === 'entry') return;
-  OUT.busy = true; var rec = OUT.list[0];
+  if (OUT.busy || !OUT.list.length) return;
+  /* beta 1.37: a photo goes with the access that took it, also when another access is signed in; an old photo without it waits for Deliveries */
+  var rec = OUT.list[0], cfg = linkCfg(rec.db), mode = rec.cred ? rec.mode : (S.sess && S.sess.mode !== 'entry' ? S.sess.mode : ''), cred = rec.cred || (S.sess ? S.sess.cred : '');
+  if (!cfg || !mode) return;
+  OUT.busy = true;
   outData(rec.id, function (data) {
     /* the picture is not on the phone any more (it could not be kept and the app was closed): it has to be taken again */
     if (!data) { outDrop(rec.id); OUT.lost++; KV.set('outlost', OUT.lost); OUT.busy = false; outDraw(); return outFlush(); }
     outDraw();
-    post({ action: 'photo_put', mode: S.sess.mode, cred: S.sess.cred, id: rec.id, at: rec.at, image: data }, 180000).then(function (res) {
+    post({ action: 'photo_put', mode: mode, cred: cred, id: rec.id, at: rec.at, image: data }, 180000, cfg).then(function (res) {
       OUT.busy = false;
       if (res && res.ok) { outDrop(rec.id); S.online = true; S.inboxAt = 0; outDraw(); return outFlush(); }
-      if (res && res.error === 'pin') return signOut('The deliveries PIN has changed. Sign in again.');
+      if (res && res.error === 'pin') return S.sess && S.sess.mode === mode ? signOut('The deliveries PIN has changed. Sign in again.') : outDraw();
       outDraw();
     })['catch'](function () { OUT.busy = false; outDraw(); });
   });
 }
-setInterval(function () { if (S.sess) { outFlush(); inboxDoneFlush(); } }, 30000);
+setInterval(function () { outFlush(); if (S.sess) inboxDoneFlush(); }, 30000);
 window.addEventListener('online', function () { outFlush(); inboxDoneFlush(); });
 document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible' && S.sess) { outFlush(); inboxDoneFlush(); } });
 /* the screen of the person who takes the pictures: one button, and what happened to the pictures (W3C, Making Content Usable for People with
@@ -2791,7 +2861,7 @@ A.saveStaff = function () { var v = eatNum(S.f.staffN); if (v == null || v < 0 |
 A.cdinleft = function (el) { var c = eatCentre(view(), el.getAttribute('data-id')); queue({ kind: 'centre_dinleft', cid: c.id, on: !eatDinLeft(view(), c.id) }); S.keepScroll = true; render(); };
 A.switchAsk = function () { peopleFlush(); signOut(''); };
 A.undoAsk = function () { openModal(undoModal); };
-A.undoDo = function () { queue({ kind: 'day_undo', centre: S.sess.centre, date: S.date, byName: myName() || '' }); closeModal(); S.good = 'The data of today at ' + centreName(S.sess.centre) + ' was taken out. It can be written again.'; S.keepScroll = true; render(); };
+A.undoDo = function () { queue({ kind: 'day_undo', centre: S.sess.centre, date: S.date, byName: myName() || '', at: nowIso() }); closeModal(); S.good = 'The data of today at ' + centreName(S.sess.centre) + ' was taken out. It can be written again.'; S.keepScroll = true; render(); };
 A.absentAsk = function () { openModal(absentModal); };
 A.absentDo = function () { saveEntry('dskip', '', { on: true, absent: true }); closeModal(); S.keepScroll = false; render(); };
 function undoModal() {
@@ -3083,16 +3153,18 @@ window.addEventListener('offline', function () { S.online = false; bgRender(); }
 if (WIDE.addEventListener) WIDE.addEventListener('change', function () { bgRender(); }); else if (WIDE.addListener) WIDE.addListener(function () { bgRender(); });
 window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); S.installEvt = e; KV.set('installed', false); if (S.modal === installModal) drawModal(); else bgRender(); setTimeout(installAsk, 1500); });
 window.addEventListener('appinstalled', function () { S.installEvt = null; KV.set('installed', true); if (S.modal === installModal) closeModal(); bgRender(); });
-setInterval(function () { if (S.sess && document.visibilityState === 'visible') sync(); }, 30000);
+setInterval(function () { if ((S.sess || S.queue.length) && document.visibilityState === 'visible') sync(); }, 30000);
+/* beta 1.37: another tab of this phone changed the list of the changes waiting: this tab takes it */
+window.addEventListener('storage', function (ev) { if (ev.key === 'eat-queue') { qFresh(); changed(); bgRender(); } });
 document.addEventListener('visibilitychange', function () {
-  if (document.visibilityState === 'hidden') { peopleFlush(); S.hiddenAt = Date.now(); return; }
+  if (document.visibilityState === 'hidden') { peopleFlush(); if (S.sess && S.scr === 'after') saveDayNote(); S.hiddenAt = Date.now(); return; }
   if (!S.sess) return;
   var away = S.hiddenAt ? Date.now() - S.hiddenAt : 0; S.hiddenAt = 0;
   /* back after 30 minutes: the day is asked again; from the count of the people (saved by itself) the centre too */
   newDay(); if (away > 30 * 60000 && S.dayOk && S.sess.mode === 'entry') { askDay(true); if (S.scr === 'people') { peopleFlush(); S.afterCentre = 'people'; S.scr = 'centre'; } bgRender(); }
   sync();
 });
-window.addEventListener('pagehide', function () { peopleFlush(); });
+window.addEventListener('pagehide', function () { peopleFlush(); if (S.sess && S.scr === 'after') saveDayNote(); });
 /* the app left open overnight, with or without internet: the next day starts on the new date */
 function newDay() {
   var t = todayStr(); if (!S.today) S.today = t;

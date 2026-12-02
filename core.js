@@ -1,6 +1,6 @@
 /* CYP EAT: the rules. The same text runs in the Google script (shared database), in the app (to show a change at once)
    and in the tests. Plain ES5 so it runs everywhere. */
-var EAT_VERSION = 'beta 1.36';
+var EAT_VERSION = 'beta 1.37';
 var EAT_MEALS = ['Breakfast', 'Lunch', 'Dinner'];
 /* the meals a centre can have now (20/11: breakfast is left out for now; old breakfast counts are still read) */
 var EAT_MEALS_ON = ['Lunch', 'Dinner'];
@@ -663,9 +663,13 @@ function eatApply(db, mode, op, nowIso, info) {
      Like day_clean, nothing is erased from the file. */
   if (k === 'day_undo') {
     if (mode !== 'entry' && mode !== 'admin') return { ok: false, error: 'rights' };
-    var uc = eatCentre(db, op.centre); if (!uc || uc.place || op.date !== eatToday(nowIso)) return { ok: false, error: 'fields' };
+    /* beta 1.37 (QA, 2/12): done without internet on its day and sent the next day, it is still that day's undo (at most a week late);
+       it takes out only what was written before it */
+    var uat = eatText(op.at, 30), uday = uat && !isNaN(Date.parse(uat)) ? eatToday(uat) : '';
+    var uc = eatCentre(db, op.centre), uok = op.date === eatToday(nowIso) || (uday === op.date && op.date >= eatAddDays(eatToday(nowIso), -7));
+    if (!uc || uc.place || !uok) return { ok: false, error: 'fields' };
     var ut = EAT_DAY_TYPES, ugone = [];
-    for (i = 0; i < db.entries.length; i++) { var ue = db.entries[i]; if (ue.del || ue.centre !== op.centre || ue.date !== op.date || ut.indexOf(ue.type) < 0) continue; ue.del = true; bump(ue); ugone.push(ue); }
+    for (i = 0; i < db.entries.length; i++) { var ue = db.entries[i]; if (ue.del || ue.centre !== op.centre || ue.date !== op.date || ut.indexOf(ue.type) < 0) continue; if (uday && ue.at && ue.at > uat) continue; ue.del = true; bump(ue); ugone.push(ue); }
     if (ugone.length) { info.gone = (info.gone || []).concat(ugone); info.audit.push({ time: nowIso, who: eatText(op.byName, 60) || 'Enter data', action: 'Day undone', detail: uc.name + ' ' + op.date + ': ' + ugone.length + ' entries' }); }
     return { ok: true, removed: ugone.length };
   }
