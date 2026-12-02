@@ -1,6 +1,6 @@
 /* CYP EAT: the rules. The same text runs in the Google script (shared database), in the app (to show a change at once)
    and in the tests. Plain ES5 so it runs everywhere. */
-var EAT_VERSION = 'beta 1.32';
+var EAT_VERSION = 'beta 1.34';
 var EAT_MEALS = ['Breakfast', 'Lunch', 'Dinner'];
 /* the meals a centre can have now (20/11: breakfast is left out for now; old breakfast counts are still read) */
 var EAT_MEALS_ON = ['Lunch', 'Dinner'];
@@ -17,6 +17,10 @@ var EAT_ALT = { bea: { unit: 'buckets', one: 'bucket' } };
 var EAT_OTHER = 'oth';
 /* beta 1.32 (Mauro, 2/12: "a comment section in the leftovers, so they comment anything unusual at the end of the day"): dnote, the comment of the day of a centre */
 var EAT_TYPES = ['people', 'menu', 'before', 'after', 'skip', 'received', 'endweek', 'note', 'startweek', 'dmenu', 'dbefore', 'dafter', 'dskip', 'plan', 'staff', 'dnote'];
+/* the types written for one meal; all the others are for a day, a week or a note, without a meal */
+var EAT_MEAL_TYPES = ['people', 'menu', 'before', 'after', 'skip'];
+/* what who counts writes for one day of a centre (taken out together by "undo the data of today") */
+var EAT_DAY_TYPES = ['people', 'staff', 'dmenu', 'dbefore', 'dafter', 'dskip', 'dnote'];
 /* the food is counted for the whole day: dmenu (all meals at once), dbefore (quantities for today), dafter (left at the end of the day), dskip.
    The old types menu, before, after, skip (one meal) are still read. */
 /* protein of the day on the weekly canteen sheet: Sun..Sat */
@@ -326,6 +330,8 @@ function eatDayUse(db, centre, date) {
     var pr = a.data.pr, din = out.dinner || 0, dinEat = Math.min(din, pr);
     out.remained = pr; out.dinnerShort = din > pr ? din - pr : 0; out.leftPortions = pr - dinEat;
     if (out.base != null) { out.base = out.base - din + dinEat; out.plates = out.plates - din + dinEat; }
+    /* beta 1.34: the portions given away after the meals are eaten: they leave the leftovers for the portions eaten (a portion stays the same) */
+    var giv = Math.min(a.data.gv || 0, out.leftPortions); if (giv > 0) { out.given = giv; out.leftPortions -= giv; if (out.base != null) out.base += giv; }
     var tot = out.base == null ? null : out.base + out.leftPortions, prf2 = a.data.prf || null, shChk = null;
     out.portions = tot;
     for (var pid in bq) {
@@ -336,7 +342,7 @@ function eatDayUse(db, centre, date) {
       /* beta 1.12 (Letizia, 26/11): a food with its own portions remained (10 nshima, 6 fish, 30 pork). The dinner eats them first, like the others;
          the food left is its portions left out of all the portions of that food */
       if (prf2 && prf2[pid] != null) {
-        var fEat = Math.min(din, prf2[pid]), fLeft = prf2[pid] - fEat, own2 = (out.pp && out.pp[pid] > 0) || (out.ppShare && out.ppShare[pid] > 0);
+        var fEat = Math.min(din, prf2[pid]), fLeft = prf2[pid] - fEat; fLeft -= Math.min(out.given || 0, fLeft); var own2 = (out.pp && out.pp[pid] > 0) || (out.ppShare && out.ppShare[pid] > 0);
         var fBase = own2 ? eatBaseOf(out, pid) : out.base - dinEat + fEat;
         sh = fBase + fLeft > 0 ? fLeft / (fBase + fLeft) : 0;
         out.leftF = out.leftF || {}; out.leftF[pid] = fLeft; out.remF = out.remF || {}; out.remF[pid] = prf2[pid];
@@ -349,7 +355,7 @@ function eatDayUse(db, centre, date) {
     if (bq.pcs != null && !bnc.pcs && tot) { out.leftPieces = Math.round(bq.pcs * (shChk != null ? shChk : out.leftPortions / tot) * 10) / 10; out.pieces = bq.pcs - out.leftPieces; }
     /* beta 1.14 (Mauro, 27/11: the option was missing at Luigi, quantities not counted): the portions remained of each food are kept
        also for a food without quantities of the day (and for "Other"); only the food left of it cannot be worked out */
-    for (var rk in (prf2 || {})) if (!out.remF || out.remF[rk] == null) { out.remF = out.remF || {}; out.leftF = out.leftF || {}; out.remF[rk] = prf2[rk]; out.leftF[rk] = prf2[rk] - Math.min(din, prf2[rk]); }
+    for (var rk in (prf2 || {})) if (!out.remF || out.remF[rk] == null) { out.remF = out.remF || {}; out.leftF = out.leftF || {}; out.remF[rk] = prf2[rk]; out.leftF[rk] = prf2[rk] - Math.min(din, prf2[rk]); out.leftF[rk] -= Math.min(out.given || 0, out.leftF[rk]); }
     return out;
   }
   for (var id in bq) {
@@ -629,8 +635,8 @@ function eatApply(db, mode, op, nowIso, info) {
     if (e.type === 'plan' && eatMonday(e.date) !== e.date) return { ok: false, error: 'fields' };
     if (e.date > (e.type === 'plan' ? eatAddDays(eatToday(nowIso), 7) : eatToday(nowIso))) return { ok: false, error: 'future' };
     var meal = e.meal || '';
-    if (['people', 'menu', 'before', 'after', 'skip'].indexOf(e.type) >= 0 && EAT_MEALS.indexOf(meal) < 0) return { ok: false, error: 'meal' };
-    if (['received', 'endweek', 'note', 'startweek', 'dmenu', 'dbefore', 'dafter', 'dskip', 'plan', 'staff', 'dnote'].indexOf(e.type) >= 0) meal = '';
+    if (EAT_MEAL_TYPES.indexOf(e.type) >= 0 && EAT_MEALS.indexOf(meal) < 0) return { ok: false, error: 'meal' };
+    if (EAT_MEAL_TYPES.indexOf(e.type) < 0) meal = '';
     var key = eatKey(e.type, e.centre, e.date, meal);
     /* a delivery note is one paper note: its number is the key, whatever the centre or the date */
     if (e.type === 'note') { var no = eatNoteNo((e.data || {}).no); if (!no) return { ok: false, error: 'note_no' }; key = 'note|' + no; }
@@ -658,7 +664,7 @@ function eatApply(db, mode, op, nowIso, info) {
   if (k === 'day_undo') {
     if (mode !== 'entry' && mode !== 'admin') return { ok: false, error: 'rights' };
     var uc = eatCentre(db, op.centre); if (!uc || uc.place || op.date !== eatToday(nowIso)) return { ok: false, error: 'fields' };
-    var ut = ['people', 'staff', 'dmenu', 'dbefore', 'dafter', 'dskip', 'dnote'], ugone = [];
+    var ut = EAT_DAY_TYPES, ugone = [];
     for (i = 0; i < db.entries.length; i++) { var ue = db.entries[i]; if (ue.del || ue.centre !== op.centre || ue.date !== op.date || ut.indexOf(ue.type) < 0) continue; ue.del = true; bump(ue); ugone.push(ue); }
     if (ugone.length) { info.gone = (info.gone || []).concat(ugone); info.audit.push({ time: nowIso, who: eatText(op.byName, 60) || 'Enter data', action: 'Day undone', detail: uc.name + ' ' + op.date + ': ' + ugone.length + ' entries' }); }
     return { ok: true, removed: ugone.length };
@@ -848,6 +854,9 @@ function eatClean(db, type, d) {
     /* beta 1.12 (Letizia, 26/11: "the option to encode each meal quantity in portions: ex: 10 nshima, 6 fish, 30 pork"): the portions remained of each food, when they are not the same */
     var prf = {}, anyPrf = false; for (var prk in (d.prf || {})) { var prn = eatNum(d.prf[prk]); if ((eatItem(db, prk) || prk === EAT_OTHER) && prn != null && prn >= 0) { prf[prk] = Math.min(5000, Math.round(prn)); anyPrf = true; } }
     if (anyPrf) pro.prf = prf;
+    /* beta 1.34 (Michelle, Luigi 1/12: "we had 3 leftovers ... she gives it to the luigi kids or the guard for the night shift. So it's not wasted"):
+       the portions remained given to eat the same day (children, the guard), so they are eaten, not left */
+    var gvn = eatNum(d.gv); if (gvn != null && gvn > 0) pro.gv = Math.min(5000, Math.round(gvn));
     return pro;
   }
   if (type === 'dafter' && (d.pz || d.ps)) return { q: qs(d.q), nc: ncs(d.nc), u: us(d.u), pz: qs(d.pz), ps: qs(d.ps) };
@@ -1118,7 +1127,7 @@ function mirror_(db, list) {
     if (e.type === 'note') upsert_(sheet_('deliveries', NOTE_HEAD), NOTE_HEAD, e.key, [Number(e.data.no), e.date, cn, e.data.off ? 'Removed' : safe_(details_(db, e)), safe_(e.data.remark + (e.data.photo ? (e.data.remark ? ' · ' : '') + 'photo: https://drive.google.com/file/d/' + e.data.photo + '/view' : '')), safe_(e.data.recv), safe_(e.byName), when_(e.saved), e.key]);
     else if (e.type === 'plan') upsert_(sheet_('plans', PLAN_HEAD), PLAN_HEAD, e.key, [e.date, cn, safe_(planText_(db, e)), safe_(e.data.remark + (e.data.photo ? (e.data.remark ? ' · ' : '') + 'photo: https://drive.google.com/file/d/' + e.data.photo + '/view' : '')), safe_(e.byName), when_(e.saved), e.key]);
     else if (e.type === 'people') upsert_(sheet_('people', PEOPLE_HEAD), PEOPLE_HEAD, e.key, [e.date, cn, e.meal, e.data.g ? eatPlates(e) + ' (' + e.data.n + ' ' + cn + Object.keys(e.data.g).map(function (k) { return ', ' + e.data.g[k] + ' ' + k; }).join('') + ')' : e.data.n, safe_(e.byName), when_(e.saved), e.key]);
-    else if (e.type === 'dafter' && e.data.pr != null) upsert_(sheet_('people', PEOPLE_HEAD), PEOPLE_HEAD, e.key, [e.date, cn, 'Portions remained', e.data.pr, safe_(e.byName), when_(e.saved), e.key]);
+    else if (e.type === 'dafter' && e.data.pr != null) upsert_(sheet_('people', PEOPLE_HEAD), PEOPLE_HEAD, e.key, [e.date, cn, 'Portions remained' + (e.data.gv ? ' (' + e.data.gv + ' given away)' : ''), e.data.pr, safe_(e.byName), when_(e.saved), e.key]);
     else if (e.type === 'staff') upsert_(sheet_('people', PEOPLE_HEAD), PEOPLE_HEAD, e.key, [e.date, cn, 'Kitchen staff', e.data.n, safe_(e.byName), when_(e.saved), e.key]);
     else if (e.type === 'received' || e.type === 'endweek' || e.type === 'startweek') upsert_(sheet_('stock', STOCK_HEAD), STOCK_HEAD, e.key, [e.date, cn, STEP_[e.type], safe_(details_(db, e)), safe_(e.byName), when_(e.saved), e.key]);
     else upsert_(sheet_('food', FOOD_HEAD), FOOD_HEAD, e.key, [e.date, cn, e.meal || 'Whole day', STEP_[e.type], safe_(details_(db, e)), safe_(e.byName), when_(e.saved), e.key]);
