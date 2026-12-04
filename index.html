@@ -187,6 +187,8 @@ button, a, label, select, input, textarea, [data-a] { touch-action: manipulation
 .nrrow { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); padding: var(--space-2) 0; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
 .nrrow__t { display: flex; flex-direction: column; gap: 4px; min-width: 0; flex: 1 1 200px; }
 .daynote { font-style: italic; overflow-wrap: anywhere; }
+.cyp-choice--quiet input:checked + span { background: var(--surface-band); border-color: var(--line-strong); color: var(--ink); }
+@media (max-width: 599px) { [data-ovday] .cyp-kv, [data-day] .cyp-kv { grid-template-columns: 1fr; } }
 </style>
 </head>
 <body>
@@ -520,7 +522,7 @@ function list(rows) { return '<div class="cyp-rows">' + rows + '</div>'; }
 var CHN = 0;
 function choice(legend, opts, o) {
   o = o || {}; var nm = o.name || ('ch' + (CHN++));
-  return '<fieldset class="cyp-choice' + (o.cols === 2 ? ' cyp-choice--two' : '') + '"' + (legend ? '' : ' aria-label="' + esc(o.aria || '') + '"') + '>' + (legend ? '<legend>' + legend + '</legend>' : '') +
+  return '<fieldset class="cyp-choice' + (o.cols === 2 ? ' cyp-choice--two' : '') + (o.quiet ? ' cyp-choice--quiet' : '') + '"' + (legend ? '' : ' aria-label="' + esc(o.aria || '') + '"') + '>' + (legend ? '<legend>' + legend + '</legend>' : '') +
     '<div class="cyp-choice__row">' + opts.map(function (x) {
       return '<label><input type="' + (o.many ? 'checkbox' : 'radio') + '" name="' + nm + '" ' + x.at + (x.on ? ' checked' : '') + (x.dis ? ' disabled' : '') + '><span>' + x.l + '</span></label>';
     }).join('') + '</div></fieldset>';
@@ -759,8 +761,9 @@ SCREENS.setup = function () {
     btn('Save the PINs', 'data-a="setupSave"' + (S.busy ? ' disabled' : ''), 'primary block');
 };
 SCREENS.signin = function () {
-  return projectLogo() + title('Sign in') + installBox() +
-    modeBtn('entry', 'food', 'Enter data', 'Food and people', true) + modeBtn('delivery', 'truck', 'Deliveries', 'Photo of the delivery note') + modeBtn('admin', 'chart', 'Overview', 'All centres') +
+  /* beta 1.46 (review with the mobile skill): the three accesses first, under the thumb; how to put the app on the phone after them */
+  return projectLogo() + title('Sign in') +
+    modeBtn('entry', 'food', 'Enter data', 'Food and people', true) + modeBtn('delivery', 'truck', 'Deliveries', 'Photo of the delivery note') + modeBtn('admin', 'chart', 'Overview', 'All centres') + installBox() +
     (S.online ? '' : banner('warn', 'No internet. You can sign in only on a phone where you already signed in with internet.')) +
     /* beta 1.37: what is still on this phone goes by itself, whoever signs in */
     (waitingCount() ? banner('', waitWords() + ' made on this ' + deviceWord() + ' ' + (waitingCount() === 1 ? 'is' : 'are') + ' waiting to be sent. ' + (waitingCount() === 1 ? 'It goes' : 'They go') + ' by ' + (waitingCount() === 1 ? 'itself' : 'themselves') + ', with the access that made ' + (waitingCount() === 1 ? 'it' : 'them') + '.' +
@@ -1038,7 +1041,7 @@ function qRow(key, label, unit, val, nc, step, tog) {
     '<input id="q_' + key + '" type="text" inputmode="decimal" autocomplete="off" placeholder="0" value="' + (nc || val == null ? '' : esc(String(val))) + '" data-q="' + key + '"' + dis + '>' +
     '<button class="cyp-btn cyp-btn--primary" data-a="step" data-k="' + key + '" data-s="' + step + '" aria-label="More"' + dis + '>' + ic('plus') + '</button></div>' +
     (key === 'pcs' || key.indexOf('fx_') === 0 || key === 'pr' || key === 'gv' || key === 'pc' || key.indexOf('pp_') === 0 || key.indexOf('pf_') === 0 || key === 'x_chk' || nc || (S.f.u && S.f.u[key] === 'portion') || (S.f.cu && S.f.cu[key] === 'pieces') ? '' : '<div class="four">' + [[0, '0'], [0.25, '¼'], [0.5, '½'], [0.75, '¾']].map(function (x) { return btn(x[0] ? '+' + x[1] : '.0', 'data-a="frac" data-k="' + key + '" data-v="' + x[0] + '" aria-label="' + (x[0] ? 'And ' + x[1] : 'Whole number') + '"'); }).join('') + '</div>') +
-    (nc === undefined ? '' : choice('', [{ l: 'Not counted', on: !!nc, at: 'data-a="nc" data-k="' + key + '"' }], { many: true, aria: label + ': not counted' })) + (tog || '') + '</div>';
+    (nc === undefined ? '' : choice('', [{ l: 'Not counted', on: !!nc, at: 'data-a="nc" data-k="' + key + '"' }], { many: true, quiet: true, aria: label + ': not counted' })) + (tog || '') + '</div>';
 }
 /* halves and quarters for what is weighed or comes in bags and trays; whole numbers for chickens, eggs, loaves */
 function stepOf(unit) { return unit === 'kg' || unit === 'bags' || unit === 'trays' || unit === 'buckets' ? 0.25 : 1; }
@@ -1372,9 +1375,11 @@ SCREENS.week = function () {
   out += list(linkRow('clip', '1. Menu of the week', pl ? 'Saved' + (pl.byName ? ' by ' + esc(pl.byName) : '') + ' · ' + plural(pldays, 'day', 'days') : 'The paper of the kitchen with the people and the food of each day: a photo, or written by hand', 'data-a="go" data-to="plan"', pl ? tag('ok', 'Done') : (past ? tag('danger', 'Not done') : tag('', 'To do')), 'steprow step') +
     row('truck', '2. Deliveries', 'Saved by the deliveries person from the photos of the notes', '', notes.length ? tag('ok', 'Done') : (past ? '' : tag('', 'To do'))) +
     stepRow('3', 'Stock in the fridge', ew ? 'Counted ' + dayName(ew.date) : 'Once a week, always on the same day: what is in the store and in the fridge', 'endweek', ew ? 'ok' : (past ? 'no' : 'todo')));
-  out += notes.length ? list(notes.map(function (n) {
+  /* beta 1.46: on a phone the notes of the week and the balance are closed under their title; the three steps stay first */
+  var nl = notes.length ? list(notes.map(function (n) {
     return row('', 'No. ' + esc(n.data.no) + ' · ' + dayName(n.date), esc(noteItems(db, eatNoteQ(n, c))) + (n.centre === c && n.data.parts ? ' · On the same note: ' + esc(partsText(db, n.data.parts)) : (n.centre !== c ? ' · Part of the note for ' + esc(centreName(n.centre)) : ''))); }).join('') +
     row('', 'Week', esc(noteItems(db, tot)))) : '<p class="muted">No delivery for ' + esc(centreName(c)) + ' this week yet.</p>';
+  out += phoneFold('notes', 'Delivery notes of the week', notes.length ? plural(notes.length, 'note', 'notes') : 'none', nl);
   /* balance: ordered this week − left at the end of the week; next to it, what the daily counts say was used */
   var last = ew ? ew.date : (sun < t ? sun : t), used = {}, usedOk = {};
   for (var d = mon; d <= last; d = eatAddDays(d, 1)) eatUsesOfDay(db, c, d).forEach(function (u) { if (!u.hasBefore) return; for (var id in u.usedU) { if (u.usedU[id] == null) { usedOk[id] = false; continue; } used[id] = (used[id] || 0) + u.usedU[id]; } });
@@ -1387,9 +1392,9 @@ SCREENS.week = function () {
     if (u != null && usedOk[it.id] === false) star = true;
     rows.push([esc(it.name) + ' (' + esc(it.unit) + ')', fmt(o), l === undefined ? '–' : (l === null ? 'n.c.' : fmt(l)), '<strong>' + (bal == null ? '–' : fmt(bal)) + '</strong>', u == null ? '–' : fmt(Math.round(u * 100) / 100) + (usedOk[it.id] === false ? '*' : '')]);
   });
-  out += card(h3('Balance of the week') +
+  out += phoneFold('balance', 'Balance of the week', '', card(
     (rows.length ? '<div class="grid4">' + table([['Item'], ['Ordered', 1], ['Left', 1], ['Balance', 1], ['Daily', 1]], rows) + '</div>' +
-      small('Balance = ordered this week − left at the end of the week' + (ew ? '' : ' (after the count)') + '. Daily = used, from the daily counts' + (star ? ' (* some days not counted)' : '') + '.') : '<p class="muted">Nothing yet this week.</p>'));
+      small('Balance = ordered this week − left at the end of the week' + (ew ? '' : ' (after the count)') + '. Daily = used, from the daily counts' + (star ? ' (* some days not counted)' : '') + '.') : '<p class="muted">Nothing yet this week.</p>')));
   return out;
 };
 
@@ -1891,8 +1896,7 @@ SCREENS.settings = function () {
           }).join('') +
           small('A number: the meal always has that many portions and nobody counts it. Empty: counted by tapping.') +
           choice('', [{ l: 'Leftovers at the end of the day: ' + (c.left ? 'counted' : 'not counted'), on: !!c.left, at: 'data-a="cleft" data-id="' + c.id + '"' }], { many: true, aria: 'Leftovers' }) +
-          (c.meals.indexOf('Dinner') >= 0 ? choice('', [{ l: 'Dinner is cooked with the leftovers of lunch', on: eatDinLeft(db, c.id), at: 'data-a="cdinleft" data-id="' + c.id + '"' }], { many: true, aria: 'Dinner at ' + shown(c.name) }) +
-            small('Then the leftovers are written after lunch, and the dinner portions are not in the food a portion.') : '') +
+          /* beta 1.46: "Dinner is cooked with the leftovers of lunch" taken out: since beta 1.43 the leftovers are counted after dinner */
           ((c.groups || []).length ? small('Also eat here (counted apart):') + list(c.groups.map(function (g) { return row('', esc(g), '', '<button class="cyp-btn cyp-btn--danger" data-a="grpOff" data-id="' + c.id + '" data-g="' + esc(g) + '" aria-label="Remove ' + esc(g) + '">Remove</button>'); }).join('')) : small('Also eat here (counted apart): nobody')) +
           '<div class="cyp-field"><label for="grp_' + c.id + '">A group that eats at ' + esc(shown(c.name)) + '</label><div class="inl"><input id="grp_' + c.id + '" class="cyp-input" type="text" data-f="grp_' + c.id + '" value="' + esc(S.f['grp_' + c.id] || '') + '">' + btn('Add', 'data-a="grpAdd" data-id="' + c.id + '"') + '</div></div>');
       }).join('');
@@ -2152,7 +2156,7 @@ SCREENS.overview = function () {
       '<dl class="cyp-kv"><div><dt>Portions a day</dt><dd>' + por + '</dd></div><div><dt>Not accounted</dt><dd>' + una + '</dd></div><div><dt>Fridge</dt><dd>' + fr + '</dd></div></dl></a>';
   });
   out += h2('Canteens this week') + (wide ? card(table([['Canteen'], ['Verdict'], ['Days (Mon to Sun)'], ['Portions a day', 1], ['Not accounted', 1], ['Menu of the week'], ['Fridge']], rows, null, { go: go })) : cards) +
-    small('<i class="dg dg--done"></i> complete · <i class="dg dg--part"></i> part written · <i class="dg dg--none"></i> nothing written · <i class="dg dg--absent"></i> nobody there or not counted. Portions a day: the average of the days counted (counted + dinner and other places of the menu of the week), and against the menu of the week on the same days. ' + UNACC_TXT + ' In colour only above the margin: food short in the fridge over 10% of what passed through the store (20% when counted "about"), portions not accounted over 5% of the portions cooked.');
+    helpFold(small('<i class="dg dg--done"></i> complete · <i class="dg dg--part"></i> part written · <i class="dg dg--none"></i> nothing written · <i class="dg dg--absent"></i> nobody there or not counted. Portions a day: the average of the days counted (counted + dinner and other places of the menu of the week), and against the menu of the week on the same days. ' + UNACC_TXT + ' In colour only above the margin: food short in the fridge over 10% of what passed through the store (20% when counted "about"), portions not accounted over 5% of the portions cooked.'), 'What the signs and numbers mean');
   var shortN = accs.filter(function (a) { return a.fridge && a.missing.length; }).length, frNot = accs.filter(function (a) { return !a.fridge; }).length;
   out += fold('fridge', 'Fridge count', shortN ? tag('warn', plural(shortN, 'canteen', 'canteens') + ' short') : (frNot ? plural(frNot, 'canteen', 'canteens') + ' not counted' : tag('ok', 'Counted')), fridgeCard(db, cs, mon, t, wide));
   /* what to check: the findings; then, in grey, what is not written yet */
