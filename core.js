@@ -1,6 +1,6 @@
 /* CYP EAT: the rules. The same text runs in the Google script (shared database), in the app (to show a change at once)
    and in the tests. Plain ES5 so it runs everywhere. */
-var EAT_VERSION = 'beta 1.44';
+var EAT_VERSION = 'beta 1.45';
 var EAT_MEALS = ['Breakfast', 'Lunch', 'Dinner'];
 /* the meals a centre can have now (20/11: breakfast is left out for now; old breakfast counts are still read) */
 var EAT_MEALS_ON = ['Lunch', 'Dinner'];
@@ -16,7 +16,7 @@ var EAT_ALT = { bea: { unit: 'buckets', one: 'bucket' } };
    with its name (data.meals[m].other). It has no quantity of its own; its portions are counted apart with the key below */
 var EAT_OTHER = 'oth';
 /* beta 1.32 (Mauro, 2/12: "a comment section in the leftovers, so they comment anything unusual at the end of the day"): dnote, the comment of the day of a centre */
-var EAT_TYPES = ['people', 'menu', 'before', 'after', 'skip', 'received', 'endweek', 'note', 'startweek', 'dmenu', 'dbefore', 'dafter', 'dskip', 'plan', 'staff', 'dnote'];
+var EAT_TYPES = ['people', 'menu', 'before', 'after', 'skip', 'received', 'endweek', 'note', 'startweek', 'dmenu', 'dbefore', 'dafter', 'dskip', 'plan', 'staff', 'dnote', 'dvalid'];
 /* the types written for one meal; all the others are for a day, a week or a note, without a meal */
 var EAT_MEAL_TYPES = ['people', 'menu', 'before', 'after', 'skip'];
 /* what who counts writes for one day of a centre (taken out together by "undo the data of today") */
@@ -155,6 +155,46 @@ function eatPlaceMatch(db, text) {
 /* the fixed number of plates of a meal at a centre, or null when the meal is counted */
 /* beta 1.41 (Mauro, 2/12: at Minsundu no menu of the week, and the staff said 56 at dinner): a meal nobody counts takes, in this order, the
    number written on that day (a people entry of that meal, finished), the number of the menu of the week, the fixed number of the centre */
+/* beta 1.45 (Mauro, 4/12: "the app reads the comments of the day and, if there is valuable information, puts it in the data"): the photo reader
+   (Gemini) reads the comment of the day and gives the numbers it states as facts of that day; the office sees them next to what is written
+   and puts them in the data with one tap. Nothing is written here */
+var EAT_NOTE_FIELDS = ['lunch', 'dinner', 'kitchen_staff', 'cooked', 'left', 'given', 'food'];
+function eatNoteNow(db, centre, date) {
+  var g = function (t, m) { var e = eatGet(db, t, centre, date, m || ''); return e && !e.del ? e : null; }, l = g('people', 'Lunch'), dn = eatFixedDay(db, centre, date, 'Dinner'),
+    st = g('staff', ''), b = g('dbefore', ''), a = g('dafter', ''), q = {};
+  if (b) for (var k in b.data.q || {}) if (b.data.q[k] != null) q[k] = b.data.q[k];
+  return { lunch: l && !l.data.skip ? eatPlates(l) : null, dinner: dn ? dn.n : null, kitchen_staff: st ? st.data.n : null, cooked: b && b.data.pc != null ? b.data.pc : null,
+    left: a && a.data.pr != null ? a.data.pr : null, given: a && a.data.gv ? a.data.gv : null, food: q };
+}
+function eatNotePrompt(db, centre, date) {
+  var n = eatGet(db, 'dnote', centre, date, ''), c = eatCentre(db, centre); if (!n || !n.data.t || !c) return null;
+  var its = db.items.filter(function (x) { return !x.gone; }).map(function (x) { return x.id + ' = ' + x.name + ' (in ' + x.use + ')'; }).join('; ');
+  return 'You read the comment written at the end of the day by the person who counts the meals in the canteen "' + c.name + '", on ' + date + '. ' +
+    'Give only the numbers that the comment states as facts of that day, for these fields: lunch (all the portions eaten at lunch), ' + (c.meals.indexOf('Dinner') >= 0 ? 'dinner (the portions of the dinner, sapa), ' : '') +
+    'kitchen_staff (the kitchen staff who ate), cooked (the portions cooked), left (the portions left at the end of the day), given (portions given away to eat), ' +
+    'food (food taken out of the store: "item" is one of these ids and "value" is in its unit: ' + its + '). ' +
+    'Do not guess and do not add up numbers yourself. Leave out questions, plans, doubts and other days. ' +
+    'The numbers already written in the app for that day are: ' + JSON.stringify(eatNoteNow(db, centre, date)) + '. ' +
+    'Answer in JSON: {"facts":[{"field":"one of the fields","item":"the id, only for food","value":0,"quote":"the words of the comment that say it"}],"summary":"what else the office should know, in one short English sentence, or empty"}. ' +
+    'The comment, between the two lines of dashes:\n-----\n' + n.data.t + '\n-----';
+}
+function eatNoteFacts(db, centre, raw) {
+  var c = eatCentre(db, centre), out = [], fs = raw && raw.facts && raw.facts.length ? raw.facts : [];
+  for (var i = 0; i < fs.length && out.length < 10; i++) {
+    var f = fs[i] || {}, fd = String(f.field || ''), v = eatNum(f.value);
+    if (EAT_NOTE_FIELDS.indexOf(fd) < 0 || v == null || v < 0 || v > 5000) continue;
+    if (fd === 'dinner' && (!c || eatFixed(db, centre, 'Dinner') == null)) continue;
+    var it = fd === 'food' ? eatItem(db, String(f.item || '')) : null; if (fd === 'food' && !it) continue;
+    out.push({ field: fd, item: it ? it.id : '', value: fd === 'food' ? Math.round(v * 100) / 100 : Math.round(v), quote: eatText(f.quote, 200) });
+  }
+  return { facts: out, summary: eatText(raw && raw.summary, 300) };
+}
+/* beta 1.45: the validation of a day by the office: null, or { by, at, changed } (changed: something of the day written after it) */
+function eatValid(db, centre, date) {
+  var v = eatGet(db, 'dvalid', centre, date, ''); if (!v || !v.data.ok) return null;
+  var ch = db.entries.some(function (e) { return !e.del && e.centre === centre && e.date === date && EAT_DAY_TYPES.indexOf(e.type) >= 0 && e.at && v.at && e.at > v.at; });
+  return { by: v.byName || '', at: v.at || '', changed: ch };
+}
 function eatFixedDay(db, centre, date, meal) {
   var fx = eatFixed(db, centre, meal); if (fx == null) return null;
   var p = eatGet(db, 'people', centre, date, meal), day = eatPlanDay(db, centre, date), pn = day && day.p && day.p[meal] != null ? day.p[meal] : null;
@@ -682,7 +722,7 @@ function eatApply(db, mode, op, nowIso, info) {
     var uat = eatText(op.at, 30), uday = uat && !isNaN(Date.parse(uat)) ? eatToday(uat) : '';
     var uc = eatCentre(db, op.centre), uok = op.date === eatToday(nowIso) || (uday === op.date && op.date >= eatAddDays(eatToday(nowIso), -7));
     if (!uc || uc.place || !uok) return { ok: false, error: 'fields' };
-    var ut = EAT_DAY_TYPES, ugone = [];
+    var ut = EAT_DAY_TYPES.concat(['dvalid']), ugone = [];
     for (i = 0; i < db.entries.length; i++) { var ue = db.entries[i]; if (ue.del || ue.centre !== op.centre || ue.date !== op.date || ut.indexOf(ue.type) < 0) continue; if (uday && ue.at && ue.at > uat) continue; ue.del = true; bump(ue); ugone.push(ue); }
     if (ugone.length) { info.gone = (info.gone || []).concat(ugone); info.audit.push({ time: nowIso, who: eatText(op.byName, 60) || 'Enter data', action: 'Day undone', detail: uc.name + ' ' + op.date + ': ' + ugone.length + ' entries' }); }
     return { ok: true, removed: ugone.length };
@@ -846,6 +886,8 @@ function eatApply(db, mode, op, nowIso, info) {
 /* keep only numbers and known fields */
 function eatClean(db, type, d) {
   if (type === 'dnote') return { t: eatText(d.t, 600) };
+  /* beta 1.45 (Mauro, 3/12, comment from the Overview: "here I need to take over and validate"): the office says the day of a centre is right */
+  if (type === 'dvalid') return { ok: d.ok !== false };
   function qs(q) { var o = {}; if (!q) return o; for (var id in q) { if (id !== 'pcs' && !eatItem(db, id)) continue; var n = eatNum(q[id]); o[id] = n; } return o; }
   function ncs(nc) { var o = {}; if (!nc) return o; for (var id in nc) if (nc[id]) o[id] = true; return o; }
   if (type === 'people') {
@@ -1009,6 +1051,13 @@ function eatHandle(req, store) {
     if (req.kind === 'plan') { if (!store.readPlan) return { ok: false, error: 'no_reader' }; try { return store.readPlan(img, db); } catch (err2) { return { ok: false, error: 'reader', detail: String(err2).slice(0, 200) }; } }
     try { return store.read(img, db); } catch (err) { return { ok: false, error: 'reader', detail: String(err).slice(0, 200) }; }
   }
+  if (a === 'note_read') {
+    if (mode !== 'admin') return { ok: false, error: 'rights' };
+    var np = eatNotePrompt(db, String(req.centre || ''), String(req.date || '')); if (!np) return { ok: false, error: 'no_note' };
+    if (!store.readText || !(store.readerOn && store.readerOn())) return { ok: false, error: 'no_reader' };
+    try { var nr = store.readText(np); if (!nr || !nr.ok) return nr || { ok: false, error: 'reader' }; var nf = eatNoteFacts(db, String(req.centre), nr.json); return { ok: true, facts: nf.facts, summary: nf.summary }; }
+    catch (errN) { return { ok: false, error: 'reader', detail: String(errN).slice(0, 200) }; }
+  }
   if (a === 'reader_key') {
     if (mode !== 'admin' || !store.setReaderKey) return { ok: false, error: 'rights' };
     store.setReaderKey(String(req.value || '').trim());
@@ -1034,4 +1083,4 @@ function eatHandle(req, store) {
   for (i = 0; i < db.comments.length; i++) if (db.comments[i].rev > since && (mode === 'admin')) out.comments.push(db.comments[i]);
   return out;
 }
-if (typeof module !== 'undefined') module.exports = { eatFixedDay: eatFixedDay, eatCountedDay: eatCountedDay, eatUnacc: eatUnacc, eatUsage: eatUsage, EAT_ALT: EAT_ALT, EAT_OTHER: EAT_OTHER, eatDinLeft: eatDinLeft, eatPortionSize: eatPortionSize, eatPlanRead: eatPlanRead, eatPlanDay: eatPlanDay, eatPlanCheck: eatPlanCheck, eatPlanOthers: eatPlanOthers, eatNewDb: eatNewDb, eatApply: eatApply, eatHandle: eatHandle, eatMealUse: eatMealUse, eatNote: eatNote, eatNotes: eatNotes, eatNoteGaps: eatNoteGaps, eatNoteNo: eatNoteNo, eatUpgrade: eatUpgrade, eatConv: eatConv, eatStock: eatStock, eatWeekCheck: eatWeekCheck, eatFixed: eatFixed, EAT_MEALS_ON: EAT_MEALS_ON, EAT_PACKS: EAT_PACKS, eatPlaceMatch: eatPlaceMatch, eatNoteQ: eatNoteQ, eatNoteHas: eatNoteHas, eatPlates: eatPlates, eatCanteens: eatCanteens, eatPlaces: eatPlaces, eatDayUse: eatDayUse, eatDayMenu: eatDayMenu, eatDayRows: eatDayRows, eatUsesOfDay: eatUsesOfDay, eatNum: eatNum, eatLeft: eatLeft, eatWeekCount: eatWeekCount, eatNoteUntil: eatNoteUntil, eatPerPlate: eatPerPlate, eatBaseOf: eatBaseOf, eatAccount: eatAccount, eatShortBig: eatShortBig, eatUnaccBig: eatUnaccBig, EAT_TOL: EAT_TOL, eatRows: eatRows, eatMenuOf: eatMenuOf, eatGet: eatGet, eatKey: eatKey, eatMonday: eatMonday, eatAddDays: eatAddDays, eatToday: eatToday, eatWeekday: eatWeekday, EAT_VERSION: EAT_VERSION };
+if (typeof module !== 'undefined') module.exports = { eatNotePrompt: eatNotePrompt, eatNoteFacts: eatNoteFacts, eatNoteNow: eatNoteNow, eatValid: eatValid, eatFixedDay: eatFixedDay, eatCountedDay: eatCountedDay, eatUnacc: eatUnacc, eatUsage: eatUsage, EAT_ALT: EAT_ALT, EAT_OTHER: EAT_OTHER, eatDinLeft: eatDinLeft, eatPortionSize: eatPortionSize, eatPlanRead: eatPlanRead, eatPlanDay: eatPlanDay, eatPlanCheck: eatPlanCheck, eatPlanOthers: eatPlanOthers, eatNewDb: eatNewDb, eatApply: eatApply, eatHandle: eatHandle, eatMealUse: eatMealUse, eatNote: eatNote, eatNotes: eatNotes, eatNoteGaps: eatNoteGaps, eatNoteNo: eatNoteNo, eatUpgrade: eatUpgrade, eatConv: eatConv, eatStock: eatStock, eatWeekCheck: eatWeekCheck, eatFixed: eatFixed, EAT_MEALS_ON: EAT_MEALS_ON, EAT_PACKS: EAT_PACKS, eatPlaceMatch: eatPlaceMatch, eatNoteQ: eatNoteQ, eatNoteHas: eatNoteHas, eatPlates: eatPlates, eatCanteens: eatCanteens, eatPlaces: eatPlaces, eatDayUse: eatDayUse, eatDayMenu: eatDayMenu, eatDayRows: eatDayRows, eatUsesOfDay: eatUsesOfDay, eatNum: eatNum, eatLeft: eatLeft, eatWeekCount: eatWeekCount, eatNoteUntil: eatNoteUntil, eatPerPlate: eatPerPlate, eatBaseOf: eatBaseOf, eatAccount: eatAccount, eatShortBig: eatShortBig, eatUnaccBig: eatUnaccBig, EAT_TOL: EAT_TOL, eatRows: eatRows, eatMenuOf: eatMenuOf, eatGet: eatGet, eatKey: eatKey, eatMonday: eatMonday, eatAddDays: eatAddDays, eatToday: eatToday, eatWeekday: eatWeekday, EAT_VERSION: EAT_VERSION };
