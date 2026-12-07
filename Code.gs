@@ -1,6 +1,6 @@
 /* CYP EAT: the rules. The same text runs in the Google script (shared database), in the app (to show a change at once)
    and in the tests. Plain ES5 so it runs everywhere. */
-var EAT_VERSION = 'beta 1.47';
+var EAT_VERSION = 'beta 1.48';
 var EAT_MEALS = ['Breakfast', 'Lunch', 'Dinner'];
 /* the meals a centre can have now (20/11: breakfast is left out for now; old breakfast counts are still read) */
 var EAT_MEALS_ON = ['Lunch', 'Dinner'];
@@ -760,15 +760,54 @@ function eatNoteNear(db, no) {
    { date, was: the date read when it was changed, why: 'after' | 'old' | 'none' } */
 function eatNoteDate(db, no, read, shot) {
   var ok = function (d) { return /^\d{4}-\d{2}-\d{2}$/.test(d || '') && !isNaN(Date.parse(d + 'T12:00:00Z')) && new Date(d + 'T12:00:00Z').toISOString().slice(0, 10) === d && d <= shot && d >= eatAddDays(shot, -60); };
-  if (ok(read)) return { date: read, was: '', why: '' };
-  var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(read || ''), sw = m && Number(m[3]) <= 12 ? m[1] + '-' + m[3] + '-' + m[2] : '';
-  var why = !read ? 'none' : (read > shot ? 'after' : 'old');
-  if (sw && sw !== read && ok(sw)) {
-    /* the swapped date must also fit the numbers around: not before the note saved just before by more than a week */
-    var nr = eatNoteNear(db, no);
-    if (!nr.prev || sw >= eatAddDays(nr.prev.date, -7)) return { date: sw, was: read, why: why };
+  /* beta 1.47 (Mauro, 7/12: "una stima a seconda della posizione della bolla e della data"): the notes saved just before and after
+     this number give the window of its date: lo = the date of the note before, hi = the date of the note after (when it is not earlier) */
+  var nr = eatNoteNear(db, no), lo = nr.prev ? nr.prev.date : '', hi = nr.next && (!lo || nr.next.date >= lo) && nr.next.date <= shot ? nr.next.date : shot;
+  var inWin = function (d) { return ok(d) && (!lo || d >= lo) && d <= hi; };
+  var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(read || '');
+  /* one digit of the day read wrong (02 read as 08, 12 read as 17): the day with one digit changed that falls in the window */
+  var oneDigit = function () {
+    if (!m) return '';
+    for (var pos = 0; pos < 2; pos++) for (var dg = 0; dg <= 9; dg++) {
+      var dd = pos === 0 ? dg + m[3][1] : m[3][0] + dg, c = m[1] + '-' + m[2] + '-' + dd; if (dd !== m[3] && inWin(c)) return c;
+    }
+    return '';
+  };
+  if (ok(read)) {
+    /* a date well before the note saved just before: kept when nothing else fits (a note written later, "back dated") */
+    if (lo && read < eatAddDays(lo, -7)) { var od = oneDigit(); if (od) return { date: od, was: read, why: 'order', from: 'order' }; }
+    return { date: read, was: '', why: '', from: '' };
   }
-  return { date: shot, was: read || '', why: why };
+  var why = !read ? 'none' : (read > shot ? 'after' : 'old');
+  var sw = m && Number(m[3]) <= 12 ? m[1] + '-' + m[3] + '-' + m[2] : '';
+  if (sw && sw !== read && ok(sw) && (!lo || sw >= eatAddDays(lo, -7))) return { date: sw, was: read, why: why, from: 'swap' };
+  var od2 = oneDigit(); if (od2) return { date: od2, was: read, why: why, from: 'order' };
+  /* nothing read that fits: the date of the note saved just after (the note is between the two), else the day of the photo */
+  if (nr.next && hi === nr.next.date && hi < shot) return { date: hi, was: read || '', why: why, from: 'next', near: nr.next.no };
+  return { date: shot, was: read || '', why: why, from: 'photo' };
+}
+/* beta 1.47 (Mauro, 7/12): a red number not read: the next number of the booklet used last, not yet saved (an estimate to check) */
+function eatNoteNoGuess(db, shot) {
+  var last = null;
+  for (var i = 0; i < db.entries.length; i++) { var e = db.entries[i]; if (e.del || e.type !== 'note' || e.data.off || (shot && e.date > shot)) continue;
+    if (!last || e.date > last.date || (e.date === last.date && Number(e.data.no) > Number(last.data.no))) last = e; }
+  if (!last) return '';
+  for (var n = Number(last.data.no) + 1; n < Number(last.data.no) + 50; n++) if (!eatNote(db, n)) return String(n);
+  return '';
+}
+/* beta 1.47 (Mauro, 7/12: "una consegna su 2, Luigi: una stima secondo quello che è passato per la divisione"): the places named in a text
+   ("Misundu and Luigi canteen"), and the part of a note for the second one, from the quantities of the last notes of each place */
+function eatPlacesIn(db, text) {
+  var out = []; String(text || '').split(/\s+and\s+|\s*&\s*|\s*\+\s*|\s*,\s*|\s*\/\s*/i).forEach(function (pc) { var id = eatPlaceMatch(db, pc); if (id && out.indexOf(id) < 0) out.push(id); });
+  return out;
+}
+function eatPartGuess(db, centre, to, id, total) {
+  var it = eatItem(db, id), t = eatNum(total); if (!it || !(t > 0)) return null;
+  var avg = function (c) { var s2 = 0, k = 0; for (var i = db.entries.length - 1; i >= 0 && k < 12; i--) { var e = db.entries[i];
+    if (e.del || e.type !== 'note' || e.data.off || !eatNoteHas(e, c)) continue; var q = eatNoteQ(e, c); if (q[id] > 0) { s2 += q[id]; k++; } } return k ? { v: s2 / k, n: k } : null; };
+  var a = avg(centre), b = avg(to), share = a && b ? b.v / (a.v + b.v) : 0.5, step = it.unit === 'kg' ? 0.5 : 1;
+  var n = Math.round(t * share / step) * step; if (n <= 0) n = step; if (n >= t) n = t - step;
+  return n > 0 ? { n: n, a: a ? Math.round(a.v * 10) / 10 : null, b: b ? Math.round(b.v * 10) / 10 : null } : null;
 }
 /* notes with a date from..to (both included), not removed, by date then number */
 /* A note can say that a part is for another place ("02 chickens for Chinika House"): data.parts = [{ to, name, q }].
@@ -1172,7 +1211,7 @@ function eatHandle(req, store) {
         return store.inbox.put(pid, pim, /^\d{4}-\d\d-\d\dT[\d:.]+Z$/.test(pat) && pat <= now ? pat : now);
       }
       if (a === 'inbox_list') return { ok: true, items: store.inbox.list() };
-      if (a === 'inbox_read') return store.inbox.read(String(req.photo || ''), db);
+      if (a === 'inbox_read') return store.inbox.read(String(req.photo || ''), db, req.part === 'image' || req.part === 'reads' ? req.part : '');
       return store.inbox.done(String(req.photo || ''), !!req.discard);
     } catch (errI) { return { ok: false, error: 'inbox', detail: String(errI).slice(0, 200) }; }
   }
@@ -1564,14 +1603,18 @@ var inbox_ = {
     out.sort(function (x, y) { return x.at < y.at ? -1 : (x.at > y.at ? 1 : 0); });
     return out;
   },
-  read: function (id, db) {
+  /* beta 1.48 (Mauro, 7/12: "why it takes so long to open a photo"): part 'image' gives the photo at once, with a reading already kept;
+     part 'reads' reads it (when not read yet) and gives only the reading; no part: both, as before */
+  read: function (id, db, part) {
     var f = inboxFile_(id); if (!f) return { ok: false, error: 'nofile' };
-    var img = Utilities.base64Encode(f.getBlob().getBytes()), m = inboxMeta_(f), why = '';
+    var m = inboxMeta_(f), why = '';
+    if (part === 'image') return { ok: true, photo: id, image: Utilities.base64Encode(f.getBlob().getBytes()), at: m.at || '', reads: m.reads || [], read: !!m.reads };
+    var img = Utilities.base64Encode(f.getBlob().getBytes());
     if (!m.reads) {
       var r = readerOn_() ? readNote_(img, db, id, m.at || f.getDateCreated().toISOString()) : { ok: false, error: 'no_reader' };
       if (r.ok) { m.reads = r.reads || []; m.fast = r.model; try { f.setDescription(JSON.stringify(m)); } catch (e) {} } else why = r.error || 'reader';
     }
-    return { ok: true, photo: id, image: img, at: m.at || '', reads: m.reads || [], why: why };
+    return part === 'reads' ? { ok: true, photo: id, at: m.at || '', reads: m.reads || [], why: why, read: !!m.reads } : { ok: true, photo: id, image: img, at: m.at || '', reads: m.reads || [], why: why };
   },
   done: function (id, discard) {
     var f = inboxFile_(id); if (!f) return { ok: true, gone: true };
