@@ -1268,7 +1268,8 @@ SCREENS.deliveries = function () {
   var db = view(), mon = S.week, notes = eatNotes(db, mon, eatAddDays(mon, 6)), gaps = eatNoteGaps(db);
   var out = (S.sess.mode === 'admin' ? backBtn('overview', 'Overview') : weekLink()) + title('Delivery notes') + '<p class="muted">Copy the delivery notes of Self Reliance, one by one, once a week.</p>' + weekBar() +
     btn('Add a delivery note', 'data-a="noteNew"', 'primary block') + inboxCard();
-  if (gaps.length) out += banner('danger', 'Numbers not saved: ' + gapsText(gaps) + '. Check the book.');
+  /* beta 1.47 (Mauro, 7/12: "quelle che mi segnali come mancanti non le capisco") */
+  if (gaps.length) out += banner('danger', 'Missing notes: ' + gapsText(gaps) + '. The notes before and after these numbers are saved, these are not. Find them in the booklet and save them, or ask for a photo. A note torn or cancelled on paper: write it in a comment.');
   var any = false;
   places(db).forEach(function (c) {
     var ns = notes.filter(function (n) { return eatNoteHas(n, c.id); }); if (!ns.length) return; any = true;
@@ -1292,23 +1293,28 @@ SCREENS.note = function () {
     card(pl.length > 3 ? selectField(L(dl ? 'Who is the note for?' : 'Centre'), 'ncen', (f.centre ? [] : [['', L('Choose')]]).concat(pl.map(function (c) { return [c.id, shown(c.name)]; })), f.centre, 'noteCentreSel')
       : choice(L(dl ? 'Who is the note for?' : 'Centre'), pl.map(function (c) { return { l: esc(shown(c.name)), on: c.id === f.centre, at: 'data-a="noteCentre" data-id="' + c.id + '"' }; }), { name: 'ncen' })) +
     card(h3(L('What is on the note')) + stock.map(function (it) { return qRow(it.id, foodName(it), it.unit, f.q[it.id], undefined, stepOf(it.unit)); }).join('') + noteOdd(db, f)) +
-    card(h3(L('A part for another place')) + small(L('When the note says, for example, "02 chickens for Chinika House". The quantities above stay the whole note.')) +
-      ((f.parts || []).length ? list(f.parts.map(function (pt, i) { return row('', esc(partsText(db, [pt])), '', '<button class="cyp-btn" data-a="partOff" data-i="' + i + '">Remove</button>'); }).join('')) : '') +
-      field(L('Place'), 'pto', '<select id="pto" class="cyp-input">' + others.map(function (c) { return '<option value="' + c.id + '">' + esc(shown(c.name)) + '</option>'; }).join('') + '</select>') +
-      field(L('Food of the part'), 'pit', '<select id="pit" class="cyp-input">' + stock.map(function (it) { return '<option value="' + it.id + '">' + esc(foodName(it)) + ' (' + esc(it.unit) + ')</option>'; }).join('') + '</select>') +
-      field(L('Quantity of the part'), 'pqt', '<input id="pqt" class="cyp-input num" type="text" inputmode="decimal">') +
-      btn(L('Add the part'), 'data-a="partAdd"')) +
+    /* beta 1.47 (Mauro, 7/12: "apart for another place non si capisce benissimo perché ogni tanto è già fillata"): closed until it is needed;
+       the place and the food start empty; once both are chosen, the quantity is estimated from the last notes of the two places */
+    fold('noteparts', L('A part for another place') + ((f.parts || []).length ? ': ' + esc(partsText(db, f.parts)) : ''), (f.parts || []).length ? '' : L('Only when the note says that some of it goes to another place.'),
+      small(L('When the note says, for example, "02 chickens for Chinika House", or is for two places. The quantities above stay the whole note.')) +
+      ((f.parts || []).length ? list(f.parts.map(function (pt, i) { return row('', esc(partsText(db, [pt])), pt.est ? L('Estimated from the last notes of the two places: check it.') : '', '<button class="cyp-btn" data-a="partOff" data-i="' + i + '">Remove</button>'); }).join('')) : '') +
+      field(L('Place'), 'pto', '<select id="pto" class="cyp-input" data-a-change="partPick"><option value="">' + L('Choose') + '</option>' + others.map(function (c) { return '<option value="' + c.id + '"' + (f.pto === c.id ? ' selected' : '') + '>' + esc(shown(c.name)) + '</option>'; }).join('') + '</select>') +
+      field(L('Food of the part'), 'pit', '<select id="pit" class="cyp-input" data-a-change="partPick"><option value="">' + L('Choose') + '</option>' + stock.filter(function (it) { return eatNum(f.q[it.id]) > 0; }).map(function (it) { return '<option value="' + it.id + '"' + (f.pit === it.id ? ' selected' : '') + '>' + esc(foodName(it)) + ' (' + esc(it.unit) + ')</option>'; }).join('') + '</select>') +
+      field(L('Quantity of the part'), 'pqt', '<input id="pqt" class="cyp-input num" type="text" inputmode="decimal" value="' + esc(f.pqt || '') + '">', f.pqtGuess ? L('Estimated from the last notes') + ' (' + esc(centreName(f.centre)) + ' ' + (f.pqtGuess.a == null ? '–' : f.pqtGuess.a) + ', ' + esc(centreName(f.pto)) + ' ' + (f.pqtGuess.b == null ? '–' : f.pqtGuess.b) + ' ' + L('on average') + '): ' + L('check it.') : '') +
+      btn(L('Add the part'), 'data-a="partAdd"'), true) +
     card(field(L('Remark on the note'), 'nrm', '<input id="nrm" class="cyp-input" type="text" data-f="remark" value="' + esc(f.remark) + '">', L('For two weeks, for Chinika House…')) +
       field(L('Received by'), 'nrc', '<input id="nrc" class="cyp-input" type="text" data-f="recv" value="' + esc(f.recv) + '">')) +
     btn(L('Save the note'), 'data-a="noteSave"', 'primary block') +
     (S.rd && S.rd.inbox && f.rdId === S.rd.id ? inboxDropBtn(f) : '') +
-    (f.orig ? btn(f.offAsk ? L('Press again to remove note ') + esc(f.orig) : L('Remove this note'), 'data-a="noteOff"', 'danger') : '');
+    (f.orig ? btn(L('Remove this note'), 'data-a="noteOff"', 'danger') : '');
 };
 /* beta 1.47: what was done with the date read on the photo, and a date before the note saved just before (a note written later) */
 function noteDateNote(db, f) {
   var out = '', sd = function (d) { return d ? d.slice(8, 10) + '/' + d.slice(5, 7) + '/' + d.slice(0, 4) : ''; };
-  if (f.dateWas && f.date && f.dateWas !== f.date) out += banner('warn', 'The photo seems to say ' + sd(f.dateWas) + (f.dateWhy === 'after' ? ', after the day of the photo' : ', too long ago') + ': the date was set to ' + sd(f.date) + '. Check it with the picture.');
-  else if (f.dateWhy === 'none' && S.rd && f.rdId === S.rd.id) out += banner('warn', 'The date could not be read: it was set to the day of the photo. Check it with the picture.');
+  var how = f.dateFrom === 'swap' ? ' (day and month swapped)' : (f.dateFrom === 'order' ? ' (one digit changed, to fall between the notes saved before and after this number)' : (f.dateFrom === 'next' ? ' (the date of note ' + esc(f.dateNear) + ', saved just after)' : ' (the day of the photo)'));
+  if (f.dateWas && f.date && f.dateWas !== f.date) out += banner('warn', 'The photo seems to say ' + sd(f.dateWas) + (f.dateWhy === 'after' ? ', after the day of the photo' : (f.dateWhy === 'order' ? ', long before the note saved just before' : ', too long ago')) + ': the date was set to ' + sd(f.date) + how + '. Check it with the picture.');
+  else if (f.dateWhy === 'none' && S.rd && f.rdId === S.rd.id) out += banner('warn', 'The date could not be read: it was set to ' + sd(f.date) + how + '. Check it with the picture.');
+  if (f.noGuess && f.no) out += banner('warn', 'The red number could not be read: ' + esc(f.no) + ' is the next number of the booklet used last. Check it with the picture.');
   var nr = f.no && f.date ? eatNoteNear(db, f.no) : null;
   if (nr && nr.prev && f.date < nr.prev.date) out += small('Note ' + esc(nr.prev.no) + ' is of ' + sd(nr.prev.date) + ': this date is earlier. Right if the note was written later (back dated); otherwise check it.');
   return out;
@@ -2578,11 +2584,15 @@ function inboxOpen(it) {
 function inboxDropBtn(f) {
   var no = String(f.no || '').trim(), o = no && no !== f.orig ? eatNote(view(), no) : null;
   return (o ? banner('warn', 'Note ' + esc(no) + ' is already saved (' + esc(centreName(o.centre)) + ', ' + dayName(o.date) + '): this photo is probably a copy.') : '') +
-    btn(f.dropAsk ? 'Press again to take this photo off the list' : (o ? 'Already saved: take this photo off the list' : 'Not needed (a copy, or not a note): take this photo off the list'), 'data-a="inboxDrop"', 'danger');
+    btn(o ? 'Already saved: take this photo off the list' : 'Not needed (a copy, or not a note): take this photo off the list', 'data-a="inboxDrop"', 'danger');
 }
 A.inboxDrop = function () {
   var f = S.f, rd = S.rd; if (!rd || !rd.inbox || f.rdId !== rd.id) return;
-  if (!f.dropAsk) { f.dropAsk = true; S.keepScroll = true; return render(); }
+  openModal(function () { return sheet('dropt', 'Take this photo off the list?', '<p>It stays on Drive, in the folder of the delivery photos. No note is saved from it.</p>',
+    '<div class="two">' + btn('Keep it', 'data-a="modalClose"') + btn('Yes, take it off', 'data-a="inboxDropDo"', 'danger') + '</div>'); });
+};
+A.inboxDropDo = function () {
+  var f = S.f, rd = S.rd; closeModal(); if (!rd || !rd.inbox || f.rdId !== rd.id) return;
   inboxDone(rd.inbox, true); S.rd = null;
   if (S.sess.mode === 'delivery') { S.dv = { step: 'start' }; go('deliver'); } else go('deliveries');
   S.good = 'Photo taken off the list. It stays on Drive.'; render();
@@ -2668,14 +2678,25 @@ function rdApply(rd) {
 /* what the photo says goes only where the form is still empty: what the person wrote stays */
 function rdFill(f, r) {
   f.read = { no: r.no || '', date: r.date || '', centre: r.centre || '', q: r.q || {} };   /* beta 1.47: kept with the note, to teach the reader */
+  var db = view(), shot = S.rd && S.rd.at ? eatToday(S.rd.at) : todayStr();
   if (!f.no && r.no) f.no = String(r.no);
-  /* beta 1.47: the date read is checked with the day the photo was taken */
-  var shot = S.rd && S.rd.at ? eatToday(S.rd.at) : todayStr(), nd = eatNoteDate(view(), r.no || f.no, r.date || '', shot);
-  if (!f.date || f.date === todayStr() || f.date === shot) { f.date = nd.date; f.dateWas = nd.was; f.dateWhy = nd.why; }
+  /* beta 1.47: a red number not read: the next number of the booklet used last, to check */
+  if (!f.no) { f.no = eatNoteNoGuess(db, shot); f.noGuess = !!f.no; }
+  /* beta 1.47: the date read is checked with the day the photo was taken and with the notes saved around this number */
+  var nd = eatNoteDate(db, f.no, r.date || '', shot);
+  if (!f.date || f.date === todayStr() || f.date === shot) { f.date = nd.date; f.dateWas = nd.was; f.dateWhy = nd.why; f.dateFrom = nd.from; f.dateNear = nd.near || ''; }
   if ((!f.centre || (f.centreDef && f.centre === f.centreDef)) && r.centre) { f.centre = r.centre; f.centreDef = ''; }
   var anyq = false; for (var k in (f.q || {})) if (eatNum(f.q[k]) != null) anyq = true;
   if (!anyq && r.q) f.q = JSON.parse(JSON.stringify(r.q));
   if (!(f.parts || []).length && r.parts) f.parts = JSON.parse(JSON.stringify(r.parts));
+  /* beta 1.47: a note for two places ("Misundu and Luigi canteen") without the part of each: the part of the second, estimated from the
+     last notes of the two places; a part read without its quantity: estimated the same way */
+  var two = eatPlacesIn(db, r.placeText || '');
+  if (!(f.parts || []).length && two.length >= 2) {
+    if (!f.centre || f.centre === two[1]) f.centre = two[0];
+    f.parts = []; for (var id in (f.q || {})) { var g = eatPartGuess(db, f.centre, two[1], id, f.q[id]); if (g) { var pq = {}; pq[id] = g.n; f.parts.push({ to: two[1], name: (eatCentre(db, two[1]) || {}).name || two[1], q: pq, est: true }); } }
+  }
+  (f.parts || []).forEach(function (pt) { for (var k2 in pt.q) if (!(pt.q[k2] > 0) && pt.to) { var g2 = eatPartGuess(db, f.centre, pt.to, k2, f.q[k2]); if (g2) { pt.q[k2] = g2.n; pt.est = true; } } });
   if (!f.remark && r.remark) f.remark = r.remark;
   if (!f.recv && r.recv) f.recv = r.recv;
 }
@@ -2993,7 +3014,11 @@ A.partAdd = function () {
   var db = view(), f = S.f, to = (document.getElementById('pto') || {}).value, id = (document.getElementById('pit') || {}).value, n = eatNum((document.getElementById('pqt') || {}).value), it = eatItem(db, id), have = eatNum(f.q[id]) || 0;
   if (!to || !it || !n) { S.notice = 'Choose the place and the food, and write the quantity of the part.'; return render(); }
   if (n > have) { S.notice = 'The note has ' + fmt(have) + ' ' + it.unit + ' of ' + it.name.toLowerCase() + ': the part cannot be more.'; return render(); }
-  var q = {}; q[id] = n; f.parts = (f.parts || []).concat([{ to: to, name: (eatCentre(db, to) || {}).name || to, q: q }]); S.notice = ''; S.keepScroll = true; render();
+  var q = {}; q[id] = n; f.parts = (f.parts || []).concat([{ to: to, name: (eatCentre(db, to) || {}).name || to, q: q }]); f.pto = ''; f.pit = ''; f.pqt = ''; f.pqtGuess = null; S.notice = ''; S.keepScroll = true; render();
+};
+A.partPick = function () {
+  var db = view(), f = S.f; f.pto = (document.getElementById('pto') || {}).value || ''; f.pit = (document.getElementById('pit') || {}).value || '';
+  var g = f.pto && f.pit && f.centre ? eatPartGuess(db, f.centre, f.pto, f.pit, f.q[f.pit]) : null; f.pqt = g ? String(g.n) : ''; f.pqtGuess = g; S.keepScroll = true; render();
 };
 A.partOff = function (el) { S.f.parts.splice(Number(el.getAttribute('data-i')), 1); S.keepScroll = true; render(); };
 A.noteCentre = function (el) { S.f.centre = el.getAttribute('data-id'); S.f.centreDef = ''; S.keepScroll = true; render(); };
@@ -3028,8 +3053,14 @@ A.noteSave = function () {
   }
   S.week = eatMonday(f.date); go('deliveries'); S.good = 'Note ' + no + ' saved.'; render();
 };
+/* beta 1.47 (Mauro, 7/12: "mi riporta in alto e devo tornare giù e premere una seconda volta: dovrebbe uscire un prompt"): a sheet asks */
 A.noteOff = function () {
-  if (!S.f.offAsk) { S.f.offAsk = true; S.keepScroll = true; return render(); }
+  var no = S.f.orig; openModal(function () {
+    return sheet('offt', L('Remove note ') + esc(no) + '?', '<p>' + L('The note leaves the app, with its quantities. The paper note does not change.') + '</p>',
+      '<div class="two">' + btn(L('Keep it'), 'data-a="modalClose"') + btn(L('Yes, remove it'), 'data-a="noteOffDo"', 'danger') + '</div>'); });
+};
+A.noteOffDo = function () {
+  closeModal();
   var old = eatNote(view(), S.f.orig);
   if (old) queueNote(old.centre, old.date, { no: old.data.no, q: old.data.q, days: old.data.days, remark: old.data.remark, recv: old.data.recv, off: true });
   var no = S.f.orig; if (S.sess.mode === 'delivery') { S.dv = { step: 'start' }; go('deliver'); } else go('deliveries'); S.good = 'Note ' + no + ' removed.'; render();
@@ -3397,7 +3428,7 @@ document.addEventListener('keydown', function (ev) {
 });
 document.addEventListener('input', function (ev) {
   var el = ev.target;
-  if (el.hasAttribute('data-f')) { S.f[el.getAttribute('data-f')] = el.value; if (S.scr === 'note' && el.getAttribute('data-f') === 'date') { S.f.dateWas = ''; S.f.dateWhy = ''; } if (el.getAttribute('data-f').indexOf('bk_') === 0) liveUpdate(); }
+  if (el.hasAttribute('data-f')) { S.f[el.getAttribute('data-f')] = el.value; if (S.scr === 'note' && el.getAttribute('data-f') === 'date') { S.f.dateWas = ''; S.f.dateWhy = ''; S.f.dateFrom = ''; } if (S.scr === 'note' && el.getAttribute('data-f') === 'no') S.f.noGuess = false; if (el.getAttribute('data-f').indexOf('bk_') === 0) liveUpdate(); }
   if (el.hasAttribute('data-pl')) plSet(el.getAttribute('data-pl'), el.value);
   if (el.hasAttribute('data-mv')) S.f.meals[el.getAttribute('data-mv')][el.getAttribute('data-k')] = el.value;
   if (el.hasAttribute('data-q')) { var k = el.getAttribute('data-q'); if (k === 'kept') S.f.kept = el.value; else S.f.q[k] = el.value; liveUpdate(); }
