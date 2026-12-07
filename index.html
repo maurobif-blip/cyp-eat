@@ -2561,23 +2561,46 @@ function inboxList() {
       '<span class="cyp-row__main">Photo of ' + esc(inboxShot(x)) + '</span></button>';
   }).join('')));
 }
+/* beta 1.48 (Mauro, 7/12: "why it takes so long to open a photo"): the photo opens first, the reading comes after (the form says
+   "Reading the photo…" and can be written meanwhile). While one photo is checked, the next is read on Google and its picture kept here,
+   so Next opens it at once. An older script answers both at once, as before. */
+S.inboxImg = {};
+function inboxGet(photo, part, ms) { return post({ action: 'inbox_read', mode: S.sess.mode, cred: S.sess.cred, photo: photo, part: part }, ms); }
+function inboxPrefetch() {
+  var L = inboxLeft(), i = inboxAt(), nx = L.length > 1 && i >= 0 ? L[(i + 1) % L.length] : null; if (!nx || S.inboxImg[nx.photo]) return;
+  var keep = {}; keep[nx.photo] = { pending: true }; if (S.rd && S.rd.inbox && S.inboxImg[S.rd.inbox]) keep[S.rd.inbox] = S.inboxImg[S.rd.inbox]; S.inboxImg = keep;
+  inboxGet(nx.photo, 'reads', 120000).then(function (res) {
+    if (!res || !res.ok || !S.inboxImg[nx.photo]) return;
+    return inboxGet(nx.photo, 'image', 60000).then(function (r2) { if (r2 && r2.ok && r2.image && S.inboxImg[nx.photo]) S.inboxImg[nx.photo] = r2; });
+  })['catch'](function () { delete S.inboxImg[nx.photo]; });
+}
 function inboxOpen(it) {
   if (S.inboxOpen || !it) return;
   S.inboxOpen = true; S.notice = ''; S.good = ''; S.keepScroll = true; render();
-  post({ action: 'inbox_read', mode: S.sess.mode, cred: S.sess.cred, photo: it.photo }, 120000).then(function (res) {
+  var have = S.inboxImg[it.photo], first = have && have.image ? Promise.resolve(have) : inboxGet(it.photo, 'image', 60000);
+  first.then(function (res) {
     S.inboxOpen = false;
     if (!res || !res.ok) {
       if (res && res.error === 'nofile') { S.inbox = (S.inbox || []).filter(function (x) { return x.photo !== it.photo; }); S.inboxAt = 0; }
       S.notice = res && res.error === 'nofile' ? 'This photo was already checked.' : 'The photo could not be opened. Try again.'; return render();
     }
-    var reads = (res.reads || []).filter(function (r) { var hq = false; for (var k in (r.q || {})) hq = true; return r.no || r.centre || hq; });
-    var rd = S.rd = { img: 'data:image/jpeg;base64,' + res.image, data: res.image, state: reads.length ? 'read' : 'failed', why: reads.length ? '' : (RDWHY[res.why] || (res.why ? 'the photo reader gave an error' : 'the photo is not clear')),
-      reads: reads, t0: Date.now(), id: uid(), i: 0, saved: [], photo: res.photo, inbox: res.photo, at: res.at || '' };
+    var known = res.read === undefined || res.read || (res.reads || []).length;
+    var rd = S.rd = { img: 'data:image/jpeg;base64,' + res.image, data: res.image, state: 'reading', why: '', reads: [], cut: [], t0: Date.now(), id: uid(), i: 0, saved: [], photo: res.photo, inbox: res.photo, at: res.at || '' };
     S.dv = { step: 'start' }; S.dvBack = null; S.notePre = null; S.noteNo = ''; go('note'); S.f.rdId = rd.id; S.f.photo = rd.photo;
-    if (!reads.length && rd.at) S.f.date = eatToday(rd.at);
-    rdApply(rd);
+    if (rd.at) S.f.date = eatToday(rd.at);
+    var done = function (r) {
+      var rk = rdKeep(r && r.ok ? r.reads : []); rd.reads = rk.reads; rd.cut = rk.cut; rd.state = rd.reads.length ? 'read' : 'failed';
+      rd.why = rd.reads.length ? '' : (RDWHY[r && r.why] || (r && r.why ? 'the photo reader gave an error' : (r && r.ok ? 'the photo is not clear' : 'no answer from the photo reader')));
+      rdApply(rd); if (S.rd === rd && !S.modal) { S.keepScroll = true; render(); }
+    };
+    if (known) done(res);
+    else {
+      rdApply(rd); inboxGet(it.photo, 'reads', 120000).then(done)['catch'](function () { done(null); });
+      clearInterval(S.rdTick); S.rdTick = setInterval(function () { var el = document.getElementById('rdsec'); if (el && S.rd === rd && rd.state === 'reading') el.textContent = Math.round((Date.now() - rd.t0) / 1000); else if (rd.state !== 'reading') clearInterval(S.rdTick); }, 1000);
+    }
+    inboxPrefetch();
   })['catch'](function () { S.inboxOpen = false; S.notice = 'The photo could not be opened. Try again.'; render(); });
-};
+}
 /* beta 1.24 (comment of Mauro, 1/12: "quando c'è una foto da fare check, ma questa è una copia, dovrebbe esserci un opzione per
    rimuoverla in quanto già uppata"): when the number on the form is a note already saved, the form says the photo is probably a copy and
    the button to take it off the list says so */
@@ -2661,11 +2684,19 @@ function rdRead(rd) {
     if (res && res.error === 'pin') return signOut('The deliveries PIN has changed. Sign in again.');
     if (res && res.photo) rd.photo = res.photo;
     var all = res && res.ok ? (res.reads || [res.read || {}]) : [];
-    rd.reads = all.filter(function (r) { var hq = false; for (var k in (r.q || {})) hq = true; return r.no || r.centre || hq; });
+    var rk = rdKeep(all); rd.reads = rk.reads; rd.cut = rk.cut;
     rd.state = rd.reads.length ? 'read' : 'failed';
     rd.why = res && !res.ok ? ({ no_reader: 'the photo reader is not set up', reader_busy: 'the photo reader is busy', reader_key: 'the key of the photo reader is wrong' }[res.error] || 'the photo reader gave an error') : (rd.reads.length ? '' : 'the photo is not clear');
     rdApply(rd);
   }).catch(function (e) { rd.state = 'failed'; rd.why = e && e.message === 'timeout' ? 'it took more than 90 seconds' : 'no internet'; rdApply(rd); });
+}
+/* beta 1.48 (Mauro, 7/12: "le quantità erano chiarissime ma l'app ne portava zero", note 29723): the booklet open shows the next note cut at
+   the edge (29724, no place, no quantities), read first. When a note of the photo has quantities, the notes without any are left out and named */
+function rdKeep(list) {
+  var hasQ = function (r) { for (var k in (r.q || {})) if (r.q[k] > 0) return true; return false; };
+  var all = (list || []).filter(function (r) { return r && (r.no || r.centre || hasQ(r)); }), full = all.filter(hasQ);
+  if (!full.length) return { reads: all, cut: [] };
+  return { reads: full, cut: all.filter(function (r) { return !hasQ(r) && r.no; }).map(function (r) { return String(r.no); }) };
 }
 function rdApply(rd) {
   /* the note was saved before the reading came back: the photo is added to it */
@@ -2710,7 +2741,7 @@ function rdBox(f) {
   if (rd.state === 'reading') return img + '<p role="status" class="small">Reading the photo… <strong class="num" id="rdsec">' + Math.round((Date.now() - rd.t0) / 1000) + '</strong> s. You can write the note meanwhile.</p>';
   if (rd.state === 'offline') return img + banner('warn', 'No internet: write the note by hand. The photo is not sent.');
   if (rd.state === 'failed') return img + banner('warn', 'The photo could not be read (' + esc(rd.why) + '). Write the note here' + (rd.photo ? ': the photo is kept with it.' : '.'));
-  return img + banner('warn', (rd.inbox ? 'Filled in from the photo: check every number with the picture.' : 'Filled in from the photo: check every number with the paper.') + readerWeak() + (rd.reads.length > rd.i + 1 ? ' The photo has ' + rd.reads.length + ' notes: the next one opens after you save this one.' : ''));
+  return img + banner('warn', (rd.inbox ? 'Filled in from the photo: check every number with the picture.' : 'Filled in from the photo: check every number with the paper.') + readerWeak() + ((rd.cut || []).length ? ' The photo also shows note ' + rd.cut.map(esc).join(', ') + ', cut at the edge: it is left out. Save it from its own photo.' : '') + (rd.reads.length > rd.i + 1 ? ' The photo has ' + rd.reads.length + ' notes: the next one opens after you save this one.' : ''));
 }
 A.dvRetry = function () { if (S.dv && S.dv.data) dvRead(); };
 A.say = function () { try { speechSynthesis.cancel(); var u = new SpeechSynthesisUtterance('The picture says: ' + S.dv.sentence + ' Is this correct?'); u.lang = 'en-GB'; u.rate = 0.9; speechSynthesis.speak(u); } catch (e) {} };

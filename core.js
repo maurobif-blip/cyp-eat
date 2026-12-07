@@ -1211,7 +1211,7 @@ function eatHandle(req, store) {
         return store.inbox.put(pid, pim, /^\d{4}-\d\d-\d\dT[\d:.]+Z$/.test(pat) && pat <= now ? pat : now);
       }
       if (a === 'inbox_list') return { ok: true, items: store.inbox.list() };
-      if (a === 'inbox_read') return store.inbox.read(String(req.photo || ''), db);
+      if (a === 'inbox_read') return store.inbox.read(String(req.photo || ''), db, req.part === 'image' || req.part === 'reads' ? req.part : '');
       return store.inbox.done(String(req.photo || ''), !!req.discard);
     } catch (errI) { return { ok: false, error: 'inbox', detail: String(errI).slice(0, 200) }; }
   }
