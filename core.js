@@ -1,6 +1,6 @@
 /* CYP EAT: the rules. The same text runs in the Google script (shared database), in the app (to show a change at once)
    and in the tests. Plain ES5 so it runs everywhere. */
-var EAT_VERSION = 'beta 1.46';
+var EAT_VERSION = 'beta 1.47';
 var EAT_MEALS = ['Breakfast', 'Lunch', 'Dinner'];
 /* the meals a centre can have now (20/11: breakfast is left out for now; old breakfast counts are still read) */
 var EAT_MEALS_ON = ['Lunch', 'Dinner'];
@@ -503,6 +503,111 @@ function eatCountedDay(db, centre, d) {
   for (var m = 0; m < meals.length; m++) { if (eatFixed(db, centre, meals[m]) != null) continue; var pe = eatGet(db, 'people', centre, d, meals[m]); if (pe && pe.data.skip) out.skip = true; else if (pe && (pe.data.done || eatPlates(pe) > 0)) out.counted = true; }
   return out;
 }
+/* beta 1.47 (Mauro, 7/12: "automatizzare la prevedibilità delle letture attraverso la conoscenza che man mano acquisisci"): what the
+   delivery notes saved so far teach the photo reader and the office.
+   eatNoteUsual: the quantities of one food on the last notes of a place (at most 12): { n, lo, hi }.
+   eatNoteOdd: the quantities of a note well above the usual ones (more than 1.5 times the highest of at least 3 notes). Only above: in the
+   holidays (Christmas, schools closed until 11 January) the deliveries get smaller, and smaller is no mistake.
+   eatReaderLessons: the corrections of the office to the readings (date, place, number, food, quantity), the most frequent first.
+   eatReaderKnow: both, as text for the prompt of the reader. */
+function eatNoteUsual(db, centre, id, skipNo) {
+  var vs = [];
+  for (var i = db.entries.length - 1; i >= 0 && vs.length < 12; i--) { var e = db.entries[i];
+    if (e.del || e.type !== 'note' || e.data.off || e.centre !== centre || e.data.no === skipNo || !(e.data.q && e.data.q[id] > 0)) continue; vs.push(e.data.q[id]); }
+  if (!vs.length) return { n: 0, lo: null, hi: null };
+  return { n: vs.length, lo: Math.min.apply(null, vs), hi: Math.max.apply(null, vs) };
+}
+function eatNoteOdd(db, centre, q, skipNo) {
+  var out = [];
+  for (var k in (q || {})) { var v = eatNum(q[k]); if (!(v > 0)) continue; var u = eatNoteUsual(db, centre, k, skipNo); if (u.n >= 3 && v > u.hi * 1.5) out.push({ id: k, v: v, lo: u.lo, hi: u.hi, n: u.n }); }
+  return out;
+}
+function eatReaderLessons(db) {
+  var c = {}, ord = [], add = function (k) { if (!c[k]) { c[k] = 0; ord.push(k); } c[k]++; }, sd = function (d) { return d.slice(8, 10) + '/' + d.slice(5, 7); };
+  for (var i = db.entries.length - 1; i >= 0; i--) { var e = db.entries[i], r = e.data && e.data.read;
+    if (e.del || e.type !== 'note' || !r) continue;
+    if (r.date && r.date !== e.date) {
+      var a = r.date.slice(8, 10), b = e.date.slice(8, 10);
+      if (r.date.slice(0, 8) === e.date.slice(0, 8) && (a[0] === b[0]) !== (a[1] === b[1])) add('a day written ' + b + ' was read as ' + a);
+      else if (r.date.slice(5, 7) === e.date.slice(8, 10) && r.date.slice(8, 10) === e.date.slice(5, 7)) add('a date written ' + sd(e.date) + ' was read with the day and the month swapped');
+      else add('a date written ' + sd(e.date) + ' was read as ' + sd(r.date));
+    }
+    if (r.centre && r.centre !== e.centre) { var cr = eatCentre(db, r.centre), ce = eatCentre(db, e.centre); add('a note for ' + (ce ? ce.name : e.centre) + ' was read as for ' + (cr ? cr.name : r.centre)); }
+    if (r.no && r.no !== e.data.no) add('a red number ' + e.data.no + ' was read as ' + r.no);
+    var q = e.data.q || {}, rq = r.q || {};
+    for (var k in rq) { var it = eatItem(db, k); if (!it) continue;
+      if (!(q[k] > 0)) { var real = Object.keys(q).filter(function (x) { return !(rq[x] > 0); }).map(function (x) { var t = eatItem(db, x); return t ? t.name : x; });
+        if (real.length) add(it.name + ' was read where the note says ' + real.join(', ')); }
+      else if (rq[k] !== q[k]) add(it.name + ' ' + q[k] + ' ' + it.unit + ' was read as ' + rq[k]);
+    }
+  }
+  return ord.sort(function (x, y) { return c[y] - c[x]; }).slice(0, 15).map(function (k) { return k + (c[k] > 1 ? ' (' + c[k] + ' times)' : ''); });
+}
+/* beta 1.47 (Mauro, 7/12: "rendiamolo proprio machine learning continuo"): the reader is measured on every note saved from a photo,
+   and the photos it read wrong come back to it as examples with the right answer.
+   eatReaderStats: on the last notes (at most 30), for each field, how often the reader was right: { n, f: { no, date, centre, food, qty: { ok, n } } }.
+   A field the reader left empty counts as wrong when the note has it.
+   eatReaderExamples: the photos of the last notes the reader got wrong (at most k, not the photo being read, saved before 'before'),
+   each with all the notes saved from it: [{ photo, notes: [{ no, date, place, items }] }] */
+function eatReaderStats(db, last) {
+  var f = { no: { ok: 0, n: 0 }, date: { ok: 0, n: 0 }, centre: { ok: 0, n: 0 }, food: { ok: 0, n: 0 }, qty: { ok: 0, n: 0 } }, n = 0, mark = function (k, ok) { f[k].n++; if (ok) f[k].ok++; };
+  for (var i = db.entries.length - 1; i >= 0 && n < (last || 30); i--) { var e = db.entries[i], r = e.data && e.data.read;
+    if (e.del || e.type !== 'note' || e.data.off || !r) continue; n++;
+    mark('no', r.no === e.data.no); mark('date', r.date === e.date); mark('centre', r.centre === e.centre);
+    var q = e.data.q || {}, rq = r.q || {}, ks = Object.keys(q).sort(), rks = Object.keys(rq).filter(function (k) { return rq[k] > 0; }).sort();
+    mark('food', ks.join() === rks.join());
+    ks.forEach(function (k) { if (rq[k] > 0) mark('qty', rq[k] === q[k]); });
+  }
+  return { n: n, f: f };
+}
+function eatReaderWrong(e) {
+  var r = e.data.read; if (!r) return false;
+  if (r.no !== e.data.no || r.date !== e.date || r.centre !== e.centre) return true;
+  var q = e.data.q || {}, rq = r.q || {}, k;
+  for (k in q) if (rq[k] !== q[k]) return true;
+  for (k in rq) if (rq[k] > 0 && !(q[k] > 0)) return true;
+  return false;
+}
+function eatReaderExamples(db, k, skipPhoto, before) {
+  var out = [], seen = {};
+  for (var i = db.entries.length - 1; i >= 0 && out.length < (k || 2); i--) { var e = db.entries[i], ph = e.data && e.data.photo;
+    if (e.del || e.type !== 'note' || e.data.off || !ph || ph === skipPhoto || seen[ph] || (before && e.at >= before) || !eatReaderWrong(e)) continue;
+    seen[ph] = true;
+    var notes = db.entries.filter(function (x) { return !x.del && x.type === 'note' && !x.data.off && x.data.photo === ph; }).map(function (x) {
+      var c = eatCentre(db, x.centre), items = Object.keys(x.data.q || {}).map(function (id) { var it = eatItem(db, id); return { item: id, name: it ? it.name : id, quantity: x.data.q[id], unit: it ? it.unit : '' }; });
+      return { note_number: x.data.no, date: x.date, place: c ? c.name : x.centre, items: items };
+    });
+    out.push({ photo: ph, notes: notes });
+  }
+  return out;
+}
+function eatReaderKnow(db) {
+  var places = eatPlaces(db).map(function (pl) {
+    var foods = db.items.filter(function (it) { return it.stock; }).map(function (it) { var u = eatNoteUsual(db, pl.id, it.id); return u.n ? it.name.toLowerCase() + ' ' + (u.lo === u.hi ? u.lo : u.lo + ' to ' + u.hi) + ' ' + it.unit : ''; }).filter(Boolean);
+    var who = [];
+    for (var i = db.entries.length - 1; i >= 0 && who.length < 4; i--) { var e = db.entries[i]; var rv = String(e.data.recv || '').trim(), rk = rv.toLowerCase(); if (!e.del && e.type === 'note' && e.centre === pl.id && rv && who.map(function (w) { return w.toLowerCase(); }).indexOf(rk) < 0) who.push(rv.charAt(0).toUpperCase() + rv.slice(1).toLowerCase()); }
+    return foods.length ? pl.name + ': ' + foods.join(', ') + (who.length ? ' (received by ' + who.join(', ') + ')' : '') : '';
+  }).filter(Boolean);
+  var ls = eatReaderLessons(db), out = '';
+  if (places.length) out += 'What the last notes of each place carried, as a guide only (a quantity can be smaller, for example in the holidays): ' + places.join('; ') + '. ';
+  if (ls.length) out += 'Mistakes of earlier readings, corrected by the office: ' + ls.join('; ') + '. Do not repeat them. ';
+  return out;
+}
+/* beta 1.47 (Mauro, 7/12: "non si fa il conteggio sabato e domenica: cerchiamo di capire all'incirca quanti pasti"): on a day with food
+   taken out and no portions counted, about how many meals: the pieces the cook wrote (less the portions left), else each relish taken out
+   divided by the amount a portion ate in the 4 weeks before (eggs, pork, chicken...). null when nothing tells it.
+   { n, from: 'pieces' | 'food', by: [{ id, v, per, n }] } */
+function eatGuessMeals(db, centre, d) {
+  if (eatCountedDay(db, centre, d).counted) return null;
+  var u = eatDayUse(db, centre, d);
+  if (u.cookedP != null && u.cookedP > 0) return { n: Math.max(0, Math.round(u.cookedP - (u.leftPortions || 0))), from: 'pieces', by: [] };
+  var us = eatUsage(db, centre, eatAddDays(d, -28), eatAddDays(d, -1)), by = [], n = 0;
+  Object.keys(u.used || {}).forEach(function (k) {
+    var it = eatItem(db, k), f = us.food[k]; if (!it || !it.relish || !(u.used[k] > 0) || !f || !(f.v > 0) || !(f.p > 0)) return;
+    var per = f.v / f.p, m = Math.round(u.used[k] / per); by.push({ id: k, v: u.used[k], per: Math.round(per * 1000) / 1000, n: m }); n += m;
+  });
+  return by.length ? { n: n, from: 'food', by: by } : null;
+}
 /* portions cooked and not accounted for (cooked − eaten − left), or null when one of the three is not written */
 function eatUnacc(u) { return u.cookedP != null && u.remained != null && u.base != null ? u.cookedP - u.base - u.leftPortions : null; }
 /* beta 1.21/1.22: what the counts say at a centre from one day to another (the overview, Mauro 1/12). On the days with portions counted:
@@ -640,6 +745,31 @@ function eatNoteUntil(e) { var n = e && e.data ? e.data.days : null; return n ? 
 /* ---------- delivery notes (from the Self Reliance books) ---------- */
 function eatNoteNo(x) { var t = String(x == null ? '' : x).replace(/\D/g, ''); return t.length >= 1 && t.length <= 8 ? String(Number(t)) : ''; }
 function eatNote(db, no) { no = eatNoteNo(no); return no ? eatIndex(db)['note|' + no] || null : null; }
+/* beta 1.47 (comment of Mauro, 7/12: "improve ocr of dates"): the notes saved nearest to a number, a little before and a little after */
+function eatNoteNear(db, no) {
+  var n = Number(eatNoteNo(no)), out = { prev: null, next: null }; if (!n) return out;
+  for (var k = 1; k <= 30 && !(out.prev && out.next); k++) {
+    if (!out.prev && n - k > 0) { var a = eatNote(db, n - k); if (a && !a.data.off) out.prev = { no: String(n - k), date: a.date }; }
+    if (!out.next) { var b = eatNote(db, n + k); if (b && !b.data.off) out.next = { no: String(n + k), date: b.date }; }
+  }
+  return out;
+}
+/* The date read on a note, checked with the day the photo was taken (shot). The clerk writes day/month/year by hand: 02 and 08 look
+   alike. A note is written on the day of the delivery or later (a note written later carries an earlier date: "back dated"), never
+   before: a date after the photo is wrong. Then the day and the month swapped are tried, else the day of the photo is taken.
+   { date, was: the date read when it was changed, why: 'after' | 'old' | 'none' } */
+function eatNoteDate(db, no, read, shot) {
+  var ok = function (d) { return /^\d{4}-\d{2}-\d{2}$/.test(d || '') && !isNaN(Date.parse(d + 'T12:00:00Z')) && new Date(d + 'T12:00:00Z').toISOString().slice(0, 10) === d && d <= shot && d >= eatAddDays(shot, -60); };
+  if (ok(read)) return { date: read, was: '', why: '' };
+  var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(read || ''), sw = m && Number(m[3]) <= 12 ? m[1] + '-' + m[3] + '-' + m[2] : '';
+  var why = !read ? 'none' : (read > shot ? 'after' : 'old');
+  if (sw && sw !== read && ok(sw)) {
+    /* the swapped date must also fit the numbers around: not before the note saved just before by more than a week */
+    var nr = eatNoteNear(db, no);
+    if (!nr.prev || sw >= eatAddDays(nr.prev.date, -7)) return { date: sw, was: read, why: why };
+  }
+  return { date: shot, was: read || '', why: why };
+}
 /* notes with a date from..to (both included), not removed, by date then number */
 /* A note can say that a part is for another place ("02 chickens for Chinika House"): data.parts = [{ to, name, q }].
    The quantities on the note are the whole delivery; the part is taken off the note's centre and counted for the other place. */
@@ -990,7 +1120,11 @@ function eatClean(db, type, d) {
       for (var pk in pq) if (q2[pk] && pq[pk] > 0) { pq2[pk] = Math.min(pq[pk], q2[pk]); pany = true; }
       if (pany && pname) parts.push({ to: pto, name: pname, q: pq2 });
     }
-    var nd = { no: eatNoteNo(d.no), q: q2, days: isFinite(dy) && dy >= 1 && dy <= 60 ? dy : null, remark: eatText(d.remark, 200), recv: eatText(d.recv, 60), off: !!d.off, photo: /^[A-Za-z0-9_\-]{10,80}$/.test(String(d.photo || '')) ? String(d.photo) : '' }; if (parts.length) nd.parts = parts; return nd; }
+    var nd = { no: eatNoteNo(d.no), q: q2, days: isFinite(dy) && dy >= 1 && dy <= 60 ? dy : null, remark: eatText(d.remark, 200), recv: eatText(d.recv, 60), off: !!d.off, photo: /^[A-Za-z0-9_\-]{10,80}$/.test(String(d.photo || '')) ? String(d.photo) : '' }; if (parts.length) nd.parts = parts;
+    /* beta 1.47: what the photo reader read, kept with the note: the corrections of the office teach the reader */
+    var rr = d.read; if (rr && typeof rr === 'object') { var rq = qs(rr.q), rq2 = {}; for (var rk in rq) if (eatItem(db, rk) && rq[rk] != null && rq[rk] >= 0) rq2[rk] = rq[rk];
+      nd.read = { no: eatNoteNo(rr.no), date: /^\d{4}-\d{2}-\d{2}$/.test(String(rr.date || '')) ? String(rr.date) : '', centre: eatCentre(db, rr.centre) ? String(rr.centre) : '', q: rq2 }; }
+    return nd; }
   return {};
 }
 
@@ -1083,4 +1217,4 @@ function eatHandle(req, store) {
   for (i = 0; i < db.comments.length; i++) if (db.comments[i].rev > since && (mode === 'admin')) out.comments.push(db.comments[i]);
   return out;
 }
-if (typeof module !== 'undefined') module.exports = { eatNotePrompt: eatNotePrompt, eatNoteFacts: eatNoteFacts, eatNoteNow: eatNoteNow, eatValid: eatValid, eatFixedDay: eatFixedDay, eatCountedDay: eatCountedDay, eatUnacc: eatUnacc, eatUsage: eatUsage, EAT_ALT: EAT_ALT, EAT_OTHER: EAT_OTHER, eatDinLeft: eatDinLeft, eatPortionSize: eatPortionSize, eatPlanRead: eatPlanRead, eatPlanDay: eatPlanDay, eatPlanCheck: eatPlanCheck, eatPlanOthers: eatPlanOthers, eatNewDb: eatNewDb, eatApply: eatApply, eatHandle: eatHandle, eatMealUse: eatMealUse, eatNote: eatNote, eatNotes: eatNotes, eatNoteGaps: eatNoteGaps, eatNoteNo: eatNoteNo, eatUpgrade: eatUpgrade, eatConv: eatConv, eatStock: eatStock, eatWeekCheck: eatWeekCheck, eatFixed: eatFixed, EAT_MEALS_ON: EAT_MEALS_ON, EAT_PACKS: EAT_PACKS, eatPlaceMatch: eatPlaceMatch, eatNoteQ: eatNoteQ, eatNoteHas: eatNoteHas, eatPlates: eatPlates, eatCanteens: eatCanteens, eatPlaces: eatPlaces, eatDayUse: eatDayUse, eatDayMenu: eatDayMenu, eatDayRows: eatDayRows, eatUsesOfDay: eatUsesOfDay, eatNum: eatNum, eatLeft: eatLeft, eatWeekCount: eatWeekCount, eatNoteUntil: eatNoteUntil, eatPerPlate: eatPerPlate, eatBaseOf: eatBaseOf, eatAccount: eatAccount, eatShortBig: eatShortBig, eatUnaccBig: eatUnaccBig, EAT_TOL: EAT_TOL, eatRows: eatRows, eatMenuOf: eatMenuOf, eatGet: eatGet, eatKey: eatKey, eatMonday: eatMonday, eatAddDays: eatAddDays, eatToday: eatToday, eatWeekday: eatWeekday, EAT_VERSION: EAT_VERSION };
+if (typeof module !== 'undefined') module.exports = { eatNotePrompt: eatNotePrompt, eatNoteFacts: eatNoteFacts, eatNoteNow: eatNoteNow, eatValid: eatValid, eatFixedDay: eatFixedDay, eatCountedDay: eatCountedDay, eatUnacc: eatUnacc, eatUsage: eatUsage, EAT_ALT: EAT_ALT, EAT_OTHER: EAT_OTHER, eatDinLeft: eatDinLeft, eatPortionSize: eatPortionSize, eatPlanRead: eatPlanRead, eatPlanDay: eatPlanDay, eatPlanCheck: eatPlanCheck, eatPlanOthers: eatPlanOthers, eatNewDb: eatNewDb, eatApply: eatApply, eatHandle: eatHandle, eatMealUse: eatMealUse, eatNote: eatNote, eatReaderStats: eatReaderStats, eatReaderExamples: eatReaderExamples, eatReaderWrong: eatReaderWrong, eatNoteUsual: eatNoteUsual, eatNoteOdd: eatNoteOdd, eatReaderLessons: eatReaderLessons, eatReaderKnow: eatReaderKnow, eatGuessMeals: eatGuessMeals, eatNoteNear: eatNoteNear, eatNoteDate: eatNoteDate, eatNotes: eatNotes, eatNoteGaps: eatNoteGaps, eatNoteNo: eatNoteNo, eatUpgrade: eatUpgrade, eatConv: eatConv, eatStock: eatStock, eatWeekCheck: eatWeekCheck, eatFixed: eatFixed, EAT_MEALS_ON: EAT_MEALS_ON, EAT_PACKS: EAT_PACKS, eatPlaceMatch: eatPlaceMatch, eatNoteQ: eatNoteQ, eatNoteHas: eatNoteHas, eatPlates: eatPlates, eatCanteens: eatCanteens, eatPlaces: eatPlaces, eatDayUse: eatDayUse, eatDayMenu: eatDayMenu, eatDayRows: eatDayRows, eatUsesOfDay: eatUsesOfDay, eatNum: eatNum, eatLeft: eatLeft, eatWeekCount: eatWeekCount, eatNoteUntil: eatNoteUntil, eatPerPlate: eatPerPlate, eatBaseOf: eatBaseOf, eatAccount: eatAccount, eatShortBig: eatShortBig, eatUnaccBig: eatUnaccBig, EAT_TOL: EAT_TOL, eatRows: eatRows, eatMenuOf: eatMenuOf, eatGet: eatGet, eatKey: eatKey, eatMonday: eatMonday, eatAddDays: eatAddDays, eatToday: eatToday, eatWeekday: eatWeekday, EAT_VERSION: EAT_VERSION };

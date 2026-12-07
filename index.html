@@ -189,6 +189,10 @@ button, a, label, select, input, textarea, [data-a] { touch-action: manipulation
 .daynote { font-style: italic; overflow-wrap: anywhere; }
 .cyp-choice--quiet input:checked + span { background: var(--surface-band); border-color: var(--line-strong); color: var(--ink); }
 @media (max-width: 599px) { [data-ovday] .cyp-kv, [data-day] .cyp-kv { grid-template-columns: 1fr; } }
+.inboxnav { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 8px 0; }
+.inboxnav .cyp-btn { min-width: 112px; }
+.inboxrow { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; background: none; border: 0; padding: 8px 0; min-height: 56px; cursor: pointer; font: inherit; color: inherit; }
+.inboxthumb { width: 56px; height: 72px; object-fit: cover; border-radius: 6px; background: var(--cyp-surface-2, #eee); flex: none; }
 </style>
 </head>
 <body>
@@ -1284,10 +1288,10 @@ SCREENS.note = function () {
     title(f.orig ? 'Delivery note ' + esc(f.orig) : L('New delivery note')) + rdBox(f) +
     (f.photo && !(S.rd && f.rdId === S.rd.id) ? '<a class="cyp-btn" target="_blank" rel="noopener" href="https://drive.google.com/file/d/' + esc(f.photo) + '/view">' + ic('camera') + L('See the photo of the note') + '</a>' : '') +
     card(field(L('Note number (the red number)'), 'nno', '<input id="nno" class="cyp-input num" type="text" inputmode="numeric" autocomplete="off" data-f="no" value="' + esc(f.no) + '"' + (f.orig ? '' : ' data-focus') + '>') +
-      field(L('Date on the note'), 'ndt', '<input id="ndt" class="cyp-input" type="date" max="' + t + '" data-f="date" value="' + esc(f.date) + '">')) +
+      field(L('Date on the note'), 'ndt', '<input id="ndt" class="cyp-input" type="date" max="' + t + '" data-f="date" value="' + esc(f.date) + '">') + noteDateNote(db, f)) +
     card(pl.length > 3 ? selectField(L(dl ? 'Who is the note for?' : 'Centre'), 'ncen', (f.centre ? [] : [['', L('Choose')]]).concat(pl.map(function (c) { return [c.id, shown(c.name)]; })), f.centre, 'noteCentreSel')
       : choice(L(dl ? 'Who is the note for?' : 'Centre'), pl.map(function (c) { return { l: esc(shown(c.name)), on: c.id === f.centre, at: 'data-a="noteCentre" data-id="' + c.id + '"' }; }), { name: 'ncen' })) +
-    card(h3(L('What is on the note')) + stock.map(function (it) { return qRow(it.id, foodName(it), it.unit, f.q[it.id], undefined, stepOf(it.unit)); }).join('')) +
+    card(h3(L('What is on the note')) + stock.map(function (it) { return qRow(it.id, foodName(it), it.unit, f.q[it.id], undefined, stepOf(it.unit)); }).join('') + noteOdd(db, f)) +
     card(h3(L('A part for another place')) + small(L('When the note says, for example, "02 chickens for Chinika House". The quantities above stay the whole note.')) +
       ((f.parts || []).length ? list(f.parts.map(function (pt, i) { return row('', esc(partsText(db, [pt])), '', '<button class="cyp-btn" data-a="partOff" data-i="' + i + '">Remove</button>'); }).join('')) : '') +
       field(L('Place'), 'pto', '<select id="pto" class="cyp-input">' + others.map(function (c) { return '<option value="' + c.id + '">' + esc(shown(c.name)) + '</option>'; }).join('') + '</select>') +
@@ -1300,6 +1304,22 @@ SCREENS.note = function () {
     (S.rd && S.rd.inbox && f.rdId === S.rd.id ? inboxDropBtn(f) : '') +
     (f.orig ? btn(f.offAsk ? L('Press again to remove note ') + esc(f.orig) : L('Remove this note'), 'data-a="noteOff"', 'danger') : '');
 };
+/* beta 1.47: what was done with the date read on the photo, and a date before the note saved just before (a note written later) */
+function noteDateNote(db, f) {
+  var out = '', sd = function (d) { return d ? d.slice(8, 10) + '/' + d.slice(5, 7) + '/' + d.slice(0, 4) : ''; };
+  if (f.dateWas && f.date && f.dateWas !== f.date) out += banner('warn', 'The photo seems to say ' + sd(f.dateWas) + (f.dateWhy === 'after' ? ', after the day of the photo' : ', too long ago') + ': the date was set to ' + sd(f.date) + '. Check it with the picture.');
+  else if (f.dateWhy === 'none' && S.rd && f.rdId === S.rd.id) out += banner('warn', 'The date could not be read: it was set to the day of the photo. Check it with the picture.');
+  var nr = f.no && f.date ? eatNoteNear(db, f.no) : null;
+  if (nr && nr.prev && f.date < nr.prev.date) out += small('Note ' + esc(nr.prev.no) + ' is of ' + sd(nr.prev.date) + ': this date is earlier. Right if the note was written later (back dated); otherwise check it.');
+  return out;
+}
+/* beta 1.47: a quantity well above the last notes of the place (63 kg of pork where Minsundu gets 30 to 34) */
+function noteOdd(db, f) {
+  if (!f.centre) return '';
+  return eatNoteOdd(db, f.centre, f.q, f.orig || '').map(function (o) { var it = eatItem(db, o.id);
+    return banner('warn', esc(nf2(o.v) + ' ' + it.unit + ' of ' + it.name.toLowerCase()) + ': much more than the last ' + o.n + ' notes for ' + esc(centreName(f.centre)) + ' (' + nf2(o.lo) + (o.hi !== o.lo ? ' to ' + nf2(o.hi) : '') + ' ' + esc(it.unit) + '). Check it with the paper.'); }).join('');
+}
+function nf2(n) { return String(Math.round(n * 100) / 100); }
 function endPill(it, s) {
   var f = S.f, n = f.nc[it.id] ? null : eatNum(f.q[it.id]), d = n == null || s.expected == null ? null : Math.round((n - s.expected) * 100) / 100;
   return f.nc[it.id] ? tag('', 'Not counted') : (d == null ? '' : (d === 0 ? tag('ok', 'As expected') : (d < 0 ? tag('danger', d + ' ' + esc(it.unit) + ' missing') : tag('warn', '+' + d + ' ' + esc(it.unit) + ' more'))));
@@ -1855,6 +1875,17 @@ function rmModal() {
     '<div class="cyp-note cyp-note--warn"><p>They leave the app, the overview and the Excel on every phone. This cannot be undone in the app.</p></div>',
     btn('Yes, remove', 'data-a="rmDo"', 'danger block'));
 }
+/* beta 1.47: how often the reader was right, on the last 30 notes saved from a photo, and on the 30 before them: is it learning? */
+function readerScore(db) {
+  var st = eatReaderStats(db, 30); if (!st.n) return '';
+  var older = { f: {} }, all = eatReaderStats(db, 60);
+  for (var k in all.f) older.f[k] = { ok: all.f[k].ok - st.f[k].ok, n: all.f[k].n - st.f[k].n };
+  var pc = function (x) { return x.n ? Math.round(x.ok / x.n * 100) + '%' : '–'; };
+  return h3('Right on the last ' + plural(st.n, 'note', 'notes')) + list(Object.keys(RFIELD).map(function (k) {
+    var a = st.f[k], b = older.f[k];
+    var t = RFIELD[k].replace(/^the /, ''); return row('', esc(t.charAt(0).toUpperCase() + t.slice(1)), '', '<span class="num">' + pc(a) + (b.n >= 5 ? ' <span class="muted small">(before: ' + pc(b) + ')</span>' : '') + '</span>');
+  }).join(''));
+}
 /* settings: a menu of sections; each section opens on its own (comment of 20/11: too much on one page) */
 var SETSECS = [
   ['users', 'Users', 'Names of the people who count, and their role'],
@@ -1914,7 +1945,16 @@ SCREENS.settings = function () {
       return card(h3('PINs') + btn('Change the data entry PIN', 'data-a="pinChange" data-w="entry"') + btn('Change the overview PIN', 'data-a="pinChange" data-w="admin"') + btn(db.settings && db.settings.delivery ? 'Change the deliveries PIN' : 'Set the deliveries PIN', 'data-a="pinChange" data-w="delivery"') + small('Deliveries: the person who brings the food takes a photo of each delivery note.')) +
         card(h3('Link to the app') + btn('Copy the link', 'data-a="copyLink"') + small('One link for everyone: the PIN typed decides what opens (data entry, deliveries or overview). Send the link and, in another message, the PIN of that person.'));
     },
-    reader: function () { return readerCard(); },
+    reader: function () {
+      /* beta 1.47: what the reader is told besides the photo: the last notes of each place and the corrections of the office */
+      var ls = eatReaderLessons(db), kn = eatReaderKnow(db);
+      return readerCard() + card(h3('What the reader has learned') +
+        small('Each note saved from a photo keeps what the reader read. Where the office corrected it, the reader is told the mistake the next time, with what the last notes of each place carried.') +
+        readerScore(db) +
+        (ls.length ? h3('Mistakes it is told about') + list(ls.map(function (l) { return row('', esc(l.charAt(0).toUpperCase() + l.slice(1)), ''); }).join('')) : '<p class="muted">No corrections yet: they come with the notes saved from a photo from beta 1.47.</p>') +
+        small('The last photos it read wrong are sent with each new photo, with the right answer, as examples (at most 2).') +
+        fold('readerknow', 'What the reader is told', '', '<p class="small">' + esc(kn) + '</p>'));
+    },
     backup: function () {
       var b = S.backup || {};
       return card('<p>' + (b.on ? tag('ok', 'On') : tag('warn', 'Not started')) + ' A copy of the database is saved every night at about 2:00, Ndola time, in the Drive folder "CYP EAT backups".</p>' +
@@ -1969,7 +2009,20 @@ function ovDayBody(db, c, a, d) {
     ['Menu', esc(dayMenuText(db, dm)) + (dm.saved ? '' : ' <span class="muted">(menu of the week, not written that day)</span>') + (dm.cook ? ' · head cook ' + esc(dm.cook) : '')],
     ['Food taken out', sk && sk.data.on ? 'Marked as not counted' : (b ? esc(qtyLine(db, b.data.q, b.data.u)) || '–' : 'Not counted')],
     ['Portions by meal', esc(meals.join(' · '))]];
+  var gm = eatGuessMeals(db, c.id, d); if (gm) kv.push(['Meals, about', '<strong class="num">' + gm.n + '</strong> (not counted) ' + small(guessWhy(db, gm))]);
   return head + card('<dl class="cyp-kv">' + kv.map(function (r) { return '<div><dt>' + r[0] + '</dt><dd>' + r[1] + '</dd></div>'; }).join('') + '</dl>' + (sk && sk.data.on ? '' : dayFacts(db, c.id, d, true)), 'data-ovday');
+}
+/* beta 1.47: the fields the reader gets wrong most often, measured on the last notes saved from a photo */
+var RFIELD = { no: 'the red number', date: 'the date', centre: 'the place', food: 'the food', qty: 'the quantities' };
+function readerWeak() {
+  var st = eatReaderStats(view(), 30), w = [];
+  for (var k in st.f) { var x = st.f[k]; if (x.n >= 5 && x.ok / x.n < 0.8) w.push(RFIELD[k] + ' (wrong ' + (x.n - x.ok) + ' times in ' + x.n + ')'); }
+  return w.length ? ' The reader often gets wrong ' + w.join(', ') + ': look at it first.' : '';
+}
+/* beta 1.47: how the meals of a day without a count were guessed */
+function guessWhy(db, gm) {
+  if (gm.from === 'pieces') return 'From the pieces the cook wrote, less the portions left.';
+  return 'From the food taken out: ' + gm.by.map(function (b) { var it = eatItem(db, b.id), un = it ? (it.use || it.unit) : ''; var nm = it ? it.name.toLowerCase() : b.id; return nf2(b.v) + ' ' + esc(un) + (String(un).toLowerCase() === nm ? '' : ' of ' + esc(nm)) + ', ' + nf2(b.per) + ' ' + esc(un) + ' a portion in the 4 weeks before'; }).join('; ') + '.';
 }
 /* beta 1.30 (Mauro, 1/12: "che si aprano più schermate, e quindi vai avanti e indietro"): a canteen and a day of a canteen are pages of their own,
    with Back (and the Back of the phone) to the page before */
@@ -1979,6 +2032,9 @@ SCREENS.ovcentre = function () {
   var cs = canteens(db), wide = WIDE.matches, a = eatAccount(db, c.id, S.week, todayStr());
   var drows = a.days.map(function (x) { return [dayName(x.date), DAYST[x.st][0] ? (x.st === 'done' ? tag('ok', 'Done') : (x.st === 'none' || x.st === 'part' ? tag('', DAYST[x.st][0]) : DAYST[x.st][0])) : '', x.eaten == null ? '–' : nf(x.eaten), x.plan == null ? '–' : nf(x.plan), x.cooked == null ? '–' : nf(x.cooked) + (x.why ? ' (' + esc(x.why) + ')' : ''), x.left == null ? '–' : nf(x.left), x.unacc == null ? '–' : (x.unacc ? (x.unaccBig ? tag('warn', sg(x.unacc)) : sg(x.unacc)) : '0')]; });
   /* beta 1.45: the days validated by the office */
+  /* beta 1.47: a day without a count: the meals guessed from the food taken out */
+  var gms = a.days.map(function (x) { return x.eaten == null && x.st !== 'future' ? eatGuessMeals(db, c.id, x.date) : null; });
+  drows.forEach(function (r, i) { if (gms[i]) r[2] = '≈ ' + gms[i].n; });
   drows.forEach(function (r, i) { var v = eatValid(db, c.id, a.days[i].date); if (v) r[1] = (r[1] ? r[1] + ' ' : '') + tag(v.changed ? 'warn' : 'ok', v.changed ? 'Changed' : 'Validated'); });
   return title(ovName(c)) + weekBar() + '<p class="body-strong">' + verdictTag(a) + '</p>' +
     h2('Day by day') + small('Open a day to see what was eaten.') +
@@ -1986,7 +2042,7 @@ SCREENS.ovcentre = function () {
       /* beta 1.41: on a phone one line for each day (the table of seven columns was cut at the third) */
       : '<div class="ovdays">' + list(a.days.map(function (x, i) {
         var r = drows[i], parts = [];
-        if (x.eaten != null) parts.push('eaten ' + r[2]); if (x.plan != null) parts.push('menu ' + r[3]); if (x.cooked != null) parts.push('cooked ' + r[4]); if (x.left != null) parts.push('left ' + r[5]); if (x.unacc != null) parts.push('not accounted ' + r[6]);
+        if (x.eaten != null) parts.push('eaten ' + r[2]); else if (gms[i]) parts.push('about ' + gms[i].n + ' meals, not counted'); if (x.plan != null) parts.push('menu ' + r[3]); if (x.cooked != null) parts.push('cooked ' + r[4]); if (x.left != null) parts.push('left ' + r[5]); if (x.unacc != null) parts.push('not accounted ' + r[6]);
         return x.st === 'future' ? row('', dayName(x.date), 'Not yet') : linkRow('', dayName(x.date), parts.join(' · '), 'data-a="ovDay" data-id="' + c.id + '" data-d="' + x.date + '"', r[1]);
       }).join('')) + '</div>' + helpFold(small(UNACC_TXT), 'What the numbers mean')) +
     weekNotesCard(db, c, a) + phoneFold('plan', 'Menu of the week', '', planCard(db, cs, c.id, wide)) + h2('Fridge count') + checkCard(db, c.id, wide);
@@ -2478,12 +2534,29 @@ function inboxCard() {
   var n = inboxCount(); if (!n) return '';
   return '<div class="cyp-card cyp-card--stack" data-inbox="' + n + '">' + h3(plural(n, 'photo', 'photos') + ' to check') +
     '<p>Pictures of delivery notes taken on a phone. Open each one, check the numbers with the picture and save the note.</p>' +
-    btn(S.inboxOpen ? 'Opening the photo…' : 'Check the next photo', 'data-a="inboxNext"', 'primary block', 'camera') + '</div>';
+    btn(S.inboxOpen ? 'Opening the photo…' : 'Check the next photo', 'data-a="inboxNext"', 'primary block', 'camera') + inboxList() + '</div>';
 }
 var RDWHY = { no_reader: 'the photo reader is not set up', reader_busy: 'the photo reader is busy', reader_key: 'the key of the photo reader is wrong' };
-A.inboxNext = function () {
-  if (S.inboxOpen) return;
-  var it = inboxLeft()[0]; if (!it) { inboxLoad(true); return; }
+/* beta 1.47 (comments of Mauro, 7/12: "give me possibility to see next photo", "devo poter sfogliare le foto ricevute"): the photos to
+   check can be browsed: Previous and Next on the photo, and the list of all of them on the page of the delivery notes */
+function inboxAt() { var L = inboxLeft(), rd = S.rd; for (var i = 0; i < L.length; i++) if (rd && rd.inbox === L[i].photo) return i; return -1; }
+A.inboxNext = function () { var L = inboxLeft(); if (!L.length) { inboxLoad(true); return; } inboxOpen(L[0]); };
+A.inboxStep = function (el) {
+  var L = inboxLeft(), i = inboxAt(), d = Number(el.getAttribute('data-d')) || 1; if (!L.length) return;
+  inboxOpen(L[i < 0 ? 0 : (i + d + L.length) % L.length]);
+};
+A.inboxPick = function (el) { var p = el.getAttribute('data-p'), it = inboxLeft().filter(function (x) { return x.photo === p; })[0]; if (it) inboxOpen(it); };
+function inboxShot(x) { var t = new Date(Date.parse(x.at) + 2 * 3600000).toISOString(); return dayName(t.slice(0, 10)) + ', ' + t.slice(11, 16); }
+function inboxList() {
+  var L = inboxLeft(); if (L.length < 2) return '';
+  return fold('inboxall', 'All the photos to check (' + L.length + ')', 'Tap one to open it.', list(L.slice().reverse().map(function (x) {
+    return '<button type="button" class="cyp-row inboxrow" data-a="inboxPick" data-p="' + esc(x.photo) + '">' +
+      '<img class="inboxthumb" loading="lazy" alt="" src="https://drive.google.com/thumbnail?id=' + encodeURIComponent(x.photo) + '&amp;sz=w240" onerror="this.style.display=\'none\'">' +
+      '<span class="cyp-row__main">Photo of ' + esc(inboxShot(x)) + '</span></button>';
+  }).join('')));
+}
+function inboxOpen(it) {
+  if (S.inboxOpen || !it) return;
   S.inboxOpen = true; S.notice = ''; S.good = ''; S.keepScroll = true; render();
   post({ action: 'inbox_read', mode: S.sess.mode, cred: S.sess.cred, photo: it.photo }, 120000).then(function (res) {
     S.inboxOpen = false;
@@ -2495,8 +2568,7 @@ A.inboxNext = function () {
     var rd = S.rd = { img: 'data:image/jpeg;base64,' + res.image, data: res.image, state: reads.length ? 'read' : 'failed', why: reads.length ? '' : (RDWHY[res.why] || (res.why ? 'the photo reader gave an error' : 'the photo is not clear')),
       reads: reads, t0: Date.now(), id: uid(), i: 0, saved: [], photo: res.photo, inbox: res.photo, at: res.at || '' };
     S.dv = { step: 'start' }; S.dvBack = null; S.notePre = null; S.noteNo = ''; go('note'); S.f.rdId = rd.id; S.f.photo = rd.photo;
-    /* a note without a date that can be read: the day the picture was taken */
-    if (rd.at && !(reads[0] && reads[0].date)) S.f.date = eatToday(rd.at);
+    if (!reads.length && rd.at) S.f.date = eatToday(rd.at);
     rdApply(rd);
   })['catch'](function () { S.inboxOpen = false; S.notice = 'The photo could not be opened. Try again.'; render(); });
 };
@@ -2595,8 +2667,11 @@ function rdApply(rd) {
 }
 /* what the photo says goes only where the form is still empty: what the person wrote stays */
 function rdFill(f, r) {
+  f.read = { no: r.no || '', date: r.date || '', centre: r.centre || '', q: r.q || {} };   /* beta 1.47: kept with the note, to teach the reader */
   if (!f.no && r.no) f.no = String(r.no);
-  if (r.date && r.date <= todayStr() && (!f.date || f.date === todayStr())) f.date = r.date;
+  /* beta 1.47: the date read is checked with the day the photo was taken */
+  var shot = S.rd && S.rd.at ? eatToday(S.rd.at) : todayStr(), nd = eatNoteDate(view(), r.no || f.no, r.date || '', shot);
+  if (!f.date || f.date === todayStr() || f.date === shot) { f.date = nd.date; f.dateWas = nd.was; f.dateWhy = nd.why; }
   if ((!f.centre || (f.centreDef && f.centre === f.centreDef)) && r.centre) { f.centre = r.centre; f.centreDef = ''; }
   var anyq = false; for (var k in (f.q || {})) if (eatNum(f.q[k]) != null) anyq = true;
   if (!anyq && r.q) f.q = JSON.parse(JSON.stringify(r.q));
@@ -2606,11 +2681,15 @@ function rdFill(f, r) {
 }
 function rdBox(f) {
   var rd = S.rd; if (!rd || f.rdId !== rd.id) return '';
-  var img = '<img class="photo rdimg' + (rd.inbox ? ' rdbig' : '') + '" src="' + rd.img + '" alt="The photo of the delivery note">' + (rd.inbox && rd.at ? small('Picture taken on ' + dayName(eatToday(rd.at)) + '.') : '');
+  var nl = rd.inbox ? inboxLeft().length : 0;
+  var img = '<img class="photo rdimg' + (rd.inbox ? ' rdbig' : '') + '" src="' + rd.img + '" alt="The photo of the delivery note">' + (rd.inbox && rd.at ? small('Picture taken on ' + dayName(eatToday(rd.at)) + '.') : '') +
+    (rd.inbox && nl > 1 ? '<div class="inboxnav">' + btn('Previous', 'data-a="inboxStep" data-d="-1"' + (S.inboxOpen ? ' disabled' : '')) +
+      '<span class="small num">' + (S.inboxOpen ? 'Opening…' : 'Photo ' + (inboxAt() + 1) + ' of ' + nl) + '</span>' +
+      btn('Next', 'data-a="inboxStep" data-d="1"' + (S.inboxOpen ? ' disabled' : '')) + '</div>' : '');
   if (rd.state === 'reading') return img + '<p role="status" class="small">Reading the photo… <strong class="num" id="rdsec">' + Math.round((Date.now() - rd.t0) / 1000) + '</strong> s. You can write the note meanwhile.</p>';
   if (rd.state === 'offline') return img + banner('warn', 'No internet: write the note by hand. The photo is not sent.');
   if (rd.state === 'failed') return img + banner('warn', 'The photo could not be read (' + esc(rd.why) + '). Write the note here' + (rd.photo ? ': the photo is kept with it.' : '.'));
-  return img + banner('warn', (rd.inbox ? 'Filled in from the photo: check every number with the picture.' : 'Filled in from the photo: check every number with the paper.') + (rd.reads.length > rd.i + 1 ? ' The photo has ' + rd.reads.length + ' notes: the next one opens after you save this one.' : ''));
+  return img + banner('warn', (rd.inbox ? 'Filled in from the photo: check every number with the picture.' : 'Filled in from the photo: check every number with the paper.') + readerWeak() + (rd.reads.length > rd.i + 1 ? ' The photo has ' + rd.reads.length + ' notes: the next one opens after you save this one.' : ''));
 }
 A.dvRetry = function () { if (S.dv && S.dv.data) dvRead(); };
 A.say = function () { try { speechSynthesis.cancel(); var u = new SpeechSynthesisUtterance('The picture says: ' + S.dv.sentence + ' Is this correct?'); u.lang = 'en-GB'; u.rate = 0.9; speechSynthesis.speak(u); } catch (e) {} };
@@ -2931,7 +3010,7 @@ A.noteSave = function () {
   if (other && no !== f.orig && f.dupOk !== no) { f.dupOk = no; return bad('Note ' + no + L(' is already saved') + ' (' + centreName(other.centre) + ', ' + dayName(other.date) + '). ' + L('Press Save again to replace it.')); }
   /* a new number for the same paper note: the old number is removed */
   if (f.orig && f.orig !== no) { var old = eatNote(db, f.orig); if (old) queueNote(old.centre, old.date, { no: old.data.no, q: old.data.q, days: old.data.days, remark: old.data.remark, recv: old.data.recv, off: true }); }
-  queueNote(f.centre, f.date, { no: no, q: q, parts: (f.parts || []).filter(function (pt) { return pt.to !== f.centre; }), days: f.days || null, remark: (f.remark || '').trim(), recv: (f.recv || '').trim(), photo: f.photo || '' });
+  queueNote(f.centre, f.date, { no: no, q: q, parts: (f.parts || []).filter(function (pt) { return pt.to !== f.centre; }), days: f.days || null, remark: (f.remark || '').trim(), recv: (f.recv || '').trim(), photo: f.photo || '', read: f.read && f.rdId ? f.read : null });
   if (dl) okSignal();
   var rd = f.rdId && S.rd && S.rd.id === f.rdId ? S.rd : null;
   if (rd) {
@@ -3318,7 +3397,7 @@ document.addEventListener('keydown', function (ev) {
 });
 document.addEventListener('input', function (ev) {
   var el = ev.target;
-  if (el.hasAttribute('data-f')) { S.f[el.getAttribute('data-f')] = el.value; if (el.getAttribute('data-f').indexOf('bk_') === 0) liveUpdate(); }
+  if (el.hasAttribute('data-f')) { S.f[el.getAttribute('data-f')] = el.value; if (S.scr === 'note' && el.getAttribute('data-f') === 'date') { S.f.dateWas = ''; S.f.dateWhy = ''; } if (el.getAttribute('data-f').indexOf('bk_') === 0) liveUpdate(); }
   if (el.hasAttribute('data-pl')) plSet(el.getAttribute('data-pl'), el.value);
   if (el.hasAttribute('data-mv')) S.f.meals[el.getAttribute('data-mv')][el.getAttribute('data-k')] = el.value;
   if (el.hasAttribute('data-q')) { var k = el.getAttribute('data-q'); if (k === 'kept') S.f.kept = el.value; else S.f.q[k] = el.value; liveUpdate(); }
