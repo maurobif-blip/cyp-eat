@@ -1,6 +1,6 @@
 /* CYP EAT: the rules. The same text runs in the Google script (shared database), in the app (to show a change at once)
    and in the tests. Plain ES5 so it runs everywhere. */
-var EAT_VERSION = 'beta 1.48';
+var EAT_VERSION = 'beta 1.49';
 var EAT_MEALS = ['Breakfast', 'Lunch', 'Dinner'];
 /* the meals a centre can have now (20/11: breakfast is left out for now; old breakfast counts are still read) */
 var EAT_MEALS_ON = ['Lunch', 'Dinner'];
@@ -1234,7 +1234,7 @@ function eatHandle(req, store) {
   if (a === 'reader_key') {
     if (mode !== 'admin' || !store.setReaderKey) return { ok: false, error: 'rights' };
     store.setReaderKey(String(req.value || '').trim());
-    return { ok: true, reader: !!(store.readerOn && store.readerOn()) };
+    return { ok: true, reader: !!(store.readerOn && store.readerOn()), who: store.readerWho ? store.readerWho() : '' };
   }
   if (a !== 'sync') return { ok: false, error: 'action' };
   var results = [], info = { entries: [], audit: [], comments: [] }, ops = req.ops || [];
@@ -1249,7 +1249,7 @@ function eatHandle(req, store) {
   }
   if (dirty) store.save(db, info);
   var since = Number(req.since) || 0, out = pub();
-  out.ok = true; out.results = results; out.rev = db.rev; out.now = now; out.full = since === 0; out.reader = !!(store.readerOn && store.readerOn()); if (mode === 'admin' && store.backupInfo) out.backup = store.backupInfo();
+  out.ok = true; out.results = results; out.rev = db.rev; out.now = now; out.full = since === 0; out.reader = !!(store.readerOn && store.readerOn()); out.who = store.readerWho ? store.readerWho() : ''; if (mode === 'admin' && store.backupInfo) out.backup = store.backupInfo();
   out.entries = [];
   for (i = 0; i < db.entries.length; i++) if (db.entries[i].rev > since) out.entries.push(db.entries[i]);
   out.comments = [];
@@ -1398,7 +1398,10 @@ function store_() {
     now: function () { return new Date().toISOString(); },
     load: function () { var id = P.getProperty('dbId'); return id ? JSON.parse(DriveApp.getFileById(id).getBlob().getDataAsString('UTF-8')) : null; },
     readerOn: readerOn_,
-    setReaderKey: function (v) { if (v) props_().setProperty('geminiKey', v); else props_().deleteProperty('geminiKey'); },
+    /* beta 1.49 (Mauro, 8/12: "usiamo la api di Claude con i crediti mensili"): a key that starts with sk-ant- is a Claude key, kept apart from
+       the Gemini key; with both, Claude reads and Gemini reads when Claude is busy */
+    setReaderKey: function (v) { var k = /^sk-ant-/.test(v) ? 'claudeKey' : 'geminiKey'; if (v) props_().setProperty(k, v); else props_().deleteProperty('geminiKey'); },
+    readerWho: function () { return props_().getProperty('claudeKey') ? 'Claude' + (props_().getProperty('geminiKey') ? ' (Gemini when Claude is busy)' : '') : (props_().getProperty('geminiKey') ? 'Gemini' : ''); },
     read: readNote_,
     readPlan: readPlan_,
     /* beta 1.45: the comment of the day, read by the fast reader (text only) */
@@ -1421,7 +1424,7 @@ function store_() {
    The key is written from the app (Overview > Settings > Photo reader) and kept in the script properties, never in the database. */
 var PHOTO_DIR = 'CYP EAT delivery photos';
 function photoFolder_() { var f = folder_(), it = f.getFoldersByName(PHOTO_DIR); return it.hasNext() ? it.next() : f.createFolder(PHOTO_DIR); }
-function readerOn_() { return !!props_().getProperty('geminiKey'); }
+function readerOn_() { return !!(props_().getProperty('claudeKey') || props_().getProperty('geminiKey')); }
 function readerPrompt_(db, shot) {
   var places = eatPlaces(db).map(function (c) { return c.name; }).join('; ');
   var items = db.items.map(function (it) { return it.id + ' = ' + it.name + ' (in ' + it.unit + ')'; }).join('; ');
@@ -1511,6 +1514,8 @@ function readerExamples_(db, skipNo, before) {
   return out;
 }
 function gemini_(text, img, cfg, ex) {
+  /* beta 1.49: with a Claude key, Claude reads first; when it is busy or fails, Gemini (if it has a key) */
+  if (props_().getProperty('claudeKey')) { var rc = claude_(text, img, ex); if (rc.ok || rc.error === 'reader_key' || !props_().getProperty('geminiKey')) return rc; }
   var key = props_().getProperty('geminiKey'); if (!key) return { ok: false, error: 'no_reader' };
   var gc = { responseMimeType: 'application/json' }; if (cfg.high) gc.mediaResolution = 'MEDIA_RESOLUTION_HIGH';
   var body = { contents: [{ parts: img ? [{ text: text }].concat(ex || []).concat([{ inline_data: { mime_type: 'image/jpeg', data: img } }]) : [{ text: text }] }], generationConfig: gc }, last = '', busy = false, t0 = Date.now();
@@ -1527,9 +1532,25 @@ function gemini_(text, img, cfg, ex) {
   }
   return { ok: false, error: busy ? 'reader_busy' : 'reader', detail: last };
 }
+/* beta 1.49: the same reading with Claude (Messages API). The Gemini parts of the examples ({ text } and { inline_data }) become Claude blocks.
+   Model: script property claudeModel, else Claude Haiku 5.5 (quick and cheap, paid with the monthly API credits of the Max plan). */
+function claude_(text, img, ex) {
+  var key = props_().getProperty('claudeKey'); if (!key) return { ok: false, error: 'no_reader' };
+  var model = props_().getProperty('claudeModel') || 'claude-haiku-5-5', t0 = Date.now();
+  var blk = function (p) { return p.inline_data ? { type: 'image', source: { type: 'base64', media_type: p.inline_data.mime_type, data: p.inline_data.data } } : { type: 'text', text: p.text }; };
+  var content = [{ type: 'text', text: text + ' Answer with the JSON only, no other words.' }].concat((img ? ex || [] : []).map(blk));
+  if (img) content.push({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: img } });
+  var res = UrlFetchApp.fetch('https://api.anthropic.com/v1/messages', { method: 'post', contentType: 'application/json', muteHttpExceptions: true,
+    headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01' }, payload: JSON.stringify({ model: model, max_tokens: 2000, messages: [{ role: 'user', content: content }] }) });
+  var code = res.getResponseCode(), body = res.getContentText(), last = model + ' ' + code + ' ' + body.slice(0, 160);
+  if (code !== 200) return { ok: false, error: code === 401 || code === 403 ? 'reader_key' : (code === 429 || code === 529 || code >= 500 ? 'reader_busy' : 'reader'), detail: last };
+  var out = JSON.parse(body), tx = (out.content || []).filter(function (b) { return b.type === 'text'; }).map(function (b) { return b.text; }).join('');
+  var m = tx.replace(/^[\s\S]*?```(?:json)?/, '').replace(/```[\s\S]*$/, ''); if (!/```/.test(tx)) m = tx.slice(tx.indexOf('{'), tx.lastIndexOf('}') + 1);
+  try { return { ok: true, json: JSON.parse(m), model: model, ms: Date.now() - t0 }; } catch (e) { return { ok: false, error: 'reader', detail: 'not json: ' + tx.slice(0, 120) }; }
+}
 /* have: the id of the photo when it is already on Drive (a photo to check): it is not saved again */
 function readNote_(img, db, have, shot) {
-  var key = props_().getProperty('geminiKey'); if (!key) return { ok: false, error: 'no_reader' };
+  if (!readerOn_()) return { ok: false, error: 'no_reader' };
   var name = 'delivery-' + Utilities.formatDate(new Date(), 'Africa/Lusaka', 'yyyy-MM-dd_HHmmss') + '.jpg';
   var file = have ? { getId: function () { return have; } } : photoFolder_().createFile(Utilities.newBlob(Utilities.base64Decode(img), 'image/jpeg', name));
   var r = readCall_(img, db, readCfg_(), undefined, undefined, shot);
@@ -1673,7 +1694,7 @@ function readPlanPrompt_(db) {
     'If the photo shows no plan, or it cannot be read, set "readable" to false.';
 }
 function readPlan_(img, db) {
-  var key = props_().getProperty('geminiKey'); if (!key) return { ok: false, error: 'no_reader' };
+  if (!readerOn_()) return { ok: false, error: 'no_reader' };
   var name = 'plan-' + Utilities.formatDate(new Date(), 'Africa/Lusaka', 'yyyy-MM-dd_HHmmss') + '.jpg';
   var file = photoFolder_().createFile(Utilities.newBlob(Utilities.base64Decode(img), 'image/jpeg', name));
   var r = gemini_(readPlanPrompt_(db), img, { models: [props_().getProperty('geminiModel') || 'gemini-flash-lite-latest', 'gemini-flash-latest'] });
