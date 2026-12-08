@@ -1,6 +1,6 @@
 /* CYP EAT: the rules. The same text runs in the Google script (shared database), in the app (to show a change at once)
    and in the tests. Plain ES5 so it runs everywhere. */
-var EAT_VERSION = 'beta 1.48';
+var EAT_VERSION = 'beta 1.49';
 var EAT_MEALS = ['Breakfast', 'Lunch', 'Dinner'];
 /* the meals a centre can have now (20/11: breakfast is left out for now; old breakfast counts are still read) */
 var EAT_MEALS_ON = ['Lunch', 'Dinner'];
@@ -1234,7 +1234,7 @@ function eatHandle(req, store) {
   if (a === 'reader_key') {
     if (mode !== 'admin' || !store.setReaderKey) return { ok: false, error: 'rights' };
     store.setReaderKey(String(req.value || '').trim());
-    return { ok: true, reader: !!(store.readerOn && store.readerOn()) };
+    return { ok: true, reader: !!(store.readerOn && store.readerOn()), who: store.readerWho ? store.readerWho() : '' };
   }
   if (a !== 'sync') return { ok: false, error: 'action' };
   var results = [], info = { entries: [], audit: [], comments: [] }, ops = req.ops || [];
@@ -1249,7 +1249,7 @@ function eatHandle(req, store) {
   }
   if (dirty) store.save(db, info);
   var since = Number(req.since) || 0, out = pub();
-  out.ok = true; out.results = results; out.rev = db.rev; out.now = now; out.full = since === 0; out.reader = !!(store.readerOn && store.readerOn()); if (mode === 'admin' && store.backupInfo) out.backup = store.backupInfo();
+  out.ok = true; out.results = results; out.rev = db.rev; out.now = now; out.full = since === 0; out.reader = !!(store.readerOn && store.readerOn()); out.who = store.readerWho ? store.readerWho() : ''; if (mode === 'admin' && store.backupInfo) out.backup = store.backupInfo();
   out.entries = [];
   for (i = 0; i < db.entries.length; i++) if (db.entries[i].rev > since) out.entries.push(db.entries[i]);
   out.comments = [];
