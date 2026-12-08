@@ -1,6 +1,6 @@
 /* CYP EAT: the rules. The same text runs in the Google script (shared database), in the app (to show a change at once)
    and in the tests. Plain ES5 so it runs everywhere. */
-var EAT_VERSION = 'beta 1.50';
+var EAT_VERSION = 'beta 1.51';
 var EAT_MEALS = ['Breakfast', 'Lunch', 'Dinner'];
 /* the meals a centre can have now (20/11: breakfast is left out for now; old breakfast counts are still read) */
 var EAT_MEALS_ON = ['Lunch', 'Dinner'];
@@ -602,6 +602,28 @@ function eatOverall(db, centre, today) {
   }
   gaps.sort(function (x, y) { return y.need - x.need; }).forEach(function (g) { if (g.need <= cap) { cap -= g.need; out.food[g.id].maybe = out.food[g.id].gap; } });
   for (fid in out.food) { f = out.food[fid]; f.pct = f.total > 0 && f.traced != null ? Math.min(100, Math.round(100 * f.traced / f.total)) : null; f.pctMaybe = f.total > 0 && f.traced != null ? Math.min(100, Math.round(100 * (f.traced + f.maybe) / f.total)) : null; }
+  return out;
+}
+/* beta 1.51 (Mauro, 8/12: "grafici chiarissimi, collegali all'overview con una nuova home: deve essere facilissimo prendere una decisione"):
+   what the Home and the Charts sheet of the Excel show, for each canteen: eatOverall (all the weeks together) and the meals a day week by week
+   (the same days as eatOverall: a day with portions counted, up to today). weeks: the Mondays from the first week with data */
+function eatSummary(db, ids, today) {
+  var out = { weeks: [], c: {} }, first = '';
+  ids.forEach(function (id) { var o = eatOverall(db, id, today); out.c[id] = { o: o, wk: {} }; if (o.meals.n && (!first || o.first < first)) first = o.first; });
+  if (!first) return out;
+  for (var w = eatMonday(first); w <= eatMonday(today); w = eatAddDays(w, 7)) out.weeks.push(w);
+  ids.forEach(function (id) {
+    out.weeks.forEach(function (w) {
+      var s = 0, n = 0;
+      for (var d = w; d <= eatAddDays(w, 6) && d <= today; d = eatAddDays(d, 1)) {
+        if (!eatCountedDay(db, id, d).counted) continue;
+        var u = eatDayUse(db, id, d); if (u.base == null || u.skipped || !(u.base > 0)) continue; s += u.base; n++;
+      }
+      out.c[id].wk[w] = n ? { mean: s / n, n: n } : null;
+    });
+  });
+  /* the weeks before any canteen counted a day are left out */
+  while (out.weeks.length && ids.every(function (id) { return !out.c[id].wk[out.weeks[0]]; })) out.weeks.shift();
   return out;
 }
 /* per plate needs the quantities after and the people count */
