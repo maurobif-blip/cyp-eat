@@ -194,6 +194,74 @@ button, a, label, select, input, textarea, [data-a] { touch-action: manipulation
 .inboxrow { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; background: none; border: 0; padding: 8px 0; min-height: 56px; cursor: pointer; font: inherit; color: inherit; }
 .inboxthumb { width: 56px; height: 72px; object-fit: cover; border-radius: 6px; background: var(--cyp-surface-2, #eee); flex: none; }
 .ovbig { font-size: 1.375rem; line-height: 1; }
+/* beta 1.51: Home (decisions, the canteens, the charts) */
+.hmtodo { display: grid; gap: var(--space-3); }
+.hmtodo__card { display: flex; flex-direction: column; gap: var(--space-2); text-decoration: none; color: inherit; border-left: 6px solid var(--line-strong); padding: var(--space-3) var(--space-4); }
+.hmtodo--0 { border-left-color: var(--danger); background: var(--danger-soft); }
+.hmtodo--1 { border-left-color: #c58a00; background: var(--warn-soft); }
+.hmtodo--2 { border-left-color: var(--line-strong); }
+.hmtodo--3 { border-left-color: var(--line); }
+.hmtodo__top { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
+.hmtodo__top .cyp-go { margin-left: auto; }
+.hmtodo__text { font-size: 1rem; line-height: 1.4; }
+.hmtodo__do { display: flex; align-items: center; gap: var(--space-1); font-weight: 700; }
+.hmtodo__do .cyp-icon { width: 18px; height: 18px; flex: none; }
+.hmcalm { display: flex; gap: var(--space-3); align-items: center; padding: var(--space-4); background: var(--ok-soft); color: var(--ok); border-radius: var(--radius-control); }
+.hmcalm span { color: var(--ink); }
+.hmcalm .cyp-icon { width: 28px; height: 28px; flex: none; }
+.hmboard { padding: 0; gap: 0; }
+.hmrow { display: block; padding: var(--space-3) var(--space-4); text-decoration: none; color: inherit; border-top: 1px solid var(--line); min-height: var(--touch-min); }
+.hmrow:first-child { border-top: 0; }
+.hmrow:hover, .hmrow:focus-visible { background: var(--surface-soft); }
+.hmrow__head { display: flex; align-items: center; gap: var(--space-2); }
+.hmrow__head .ovname { flex: 0 1 auto; }
+.hmrow__head .small { flex: 1; text-align: right; margin: 0; }
+.hmrow__figs { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--space-2); margin-top: var(--space-2); }
+.hmfig { display: flex; flex-direction: column; min-width: 0; }
+.hmfig b { font-size: 1.375rem; line-height: 1.1; display: inline-flex; align-items: center; gap: 2px; }
+.hmfig > span { font-size: 0.75rem; color: var(--ink-muted); line-height: 1.2; }
+.hmfig--warn, .hmfig--warn b { color: var(--warn); }
+.hmfig .cyp-icon, .hmmeter b .cyp-icon { width: 16px; height: 16px; }
+.hmcharts { display: grid; gap: var(--space-4); }
+@media (min-width: 900px) { .hmcharts { grid-template-columns: 1fr 1fr; } }
+.hmchart { margin: 0; display: flex; flex-direction: column; gap: var(--space-3); }
+.hmchart__t { margin: 0; color: var(--ink-muted); font-size: 0.8125rem; }
+.hmfind { margin: 0 0 var(--space-2); font-weight: 700; font-size: 1.125rem; line-height: 1.35; }
+.hmlead { stroke: var(--line-strong); stroke-width: 1; stroke-dasharray: 2 3; }
+.hmchart figcaption { margin: 0; }
+.hmwd + .hmwd, .hmlrow + .hmlrow { border-top: 1px solid var(--line); padding-top: var(--space-3); }
+.hmwd__head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-2); margin-bottom: var(--space-2); }
+.hmwd__bars { position: relative; display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; height: 112px; padding-top: 18px; }
+.hmwd__col { position: relative; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; height: 100%; padding-bottom: 20px; }
+.hmwd__col i { display: block; width: 100%; max-width: 36px; background: var(--c); border-radius: 4px 4px 0 0; box-shadow: inset 0 0 0 1px rgba(20, 33, 61, 0.18); }
+.hmwd__v { font-size: 0.8125rem; font-weight: 700; line-height: 1; margin-bottom: 3px; }
+.hmwd__d { position: absolute; bottom: 0; font-size: 0.75rem; color: var(--ink-muted); }
+.hmwd__mean { position: absolute; left: 0; right: 0; height: 0; border-top: 2px dashed var(--ink); opacity: 0.55; z-index: 1; pointer-events: none; }
+.hmsvg { width: 100%; max-width: 440px; height: auto; display: block; overflow: visible; }
+.hmgrid { stroke: var(--line); stroke-width: 1; }
+.hmax { font-size: 13px; fill: var(--ink-muted); }
+.hmlab { font-size: 14px; fill: var(--ink); }
+.hmline { fill: none; stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
+.hmline--dash { stroke-dasharray: 4 4; opacity: 0.6; }
+.hmdot { stroke: var(--surface); stroke-width: 2; }
+.hmdot--open { fill: var(--surface); stroke-width: 2.5; }
+.hmleg { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-4); font-size: 0.8125rem; }
+.hmleg .ovname { font-weight: 400; }
+.hmkey { display: inline-flex; align-items: center; gap: var(--space-2); color: var(--ink-muted); }
+.hmkey i { display: inline-block; width: 14px; height: 10px; border-radius: 2px; }
+.hmkey .hmkey__m { width: 0; height: 14px; border-left: 2px dashed var(--ink); border-radius: 0; }
+.hmlb, .hmmeter { display: grid; grid-template-columns: 7.5em 1fr 3.6em; align-items: center; gap: var(--space-2); margin-top: var(--space-2); font-size: 0.875rem; }
+.hmlb b, .hmmeter b { text-align: right; display: inline-flex; justify-content: flex-end; align-items: center; gap: 2px; }
+.hmlb__t, .hmmeter__t { position: relative; height: 14px; background: var(--surface-soft); border-radius: 4px; display: flex; }
+.hmlb__t > i:not(.hmlb__m), .hmmeter__a, .hmmeter__b { display: block; height: 100%; }
+.hmlb__t > i:not(.hmlb__m) { border-radius: 0 4px 4px 0; }
+.hmlb--left { background: var(--blue-sky); }
+.hmlb--una { background: var(--navy); }
+.hmlb__m, .hmmeter__90 { position: absolute; top: -3px; bottom: -3px; width: 0; border-left: 2px dashed var(--ink); z-index: 1; }
+.hmmeter__90 { left: 90%; }
+.hmmeter__a { background: var(--blue); border-radius: 4px 0 0 4px; }
+.hmmeter__b { background: repeating-linear-gradient(135deg, var(--blue-sky) 0 3px, #cfe8f5 3px 6px); }
+.hmkey i.hmmeter__a { border-radius: 2px; }
 </style>
 </head>
 <body>
@@ -288,6 +356,7 @@ var IC = {
   user: '<path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>',
   food: '<path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2"/><path d="M7 2v20"/><path d="M21 15V2v0a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7"/>',
   week: '<rect width="8" height="4" x="8" y="2" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M12 11h4"/><path d="M12 16h4"/><path d="M8 11h.01"/><path d="M8 16h.01"/>',
+  home: '<path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
   chart: '<path d="M3 3v18h18"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/>',
   gear: '<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>',
   more: '<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>',
@@ -618,9 +687,9 @@ function navItems() {
   var m = S.sess.mode;
   /* beta 1.45: the office correcting a day has the pages of who counts, and Overview to go back */
   if (m === 'admin' && S.oe) return [['people', 'Portions', 'people'], ['today', 'Daily', 'food'], ['ovday', 'Overview', 'chart']];
-  return (m === 'admin' ? [['overview', 'Overview', 'chart'], ['settings', 'Settings', 'gear']] : (m === 'delivery' ? [] : [['people', 'Portions', 'people'], ['today', 'Daily', 'food'], ['week', 'Weekly', 'week']]));
+  return (m === 'admin' ? [['home', 'Home', 'home'], ['overview', 'Overview', 'chart'], ['settings', 'Settings', 'gear']] : (m === 'delivery' ? [] : [['people', 'Portions', 'people'], ['today', 'Daily', 'food'], ['week', 'Weekly', 'week']]));
 }
-function navOn() { var s = S.scr, m = S.sess.mode; if (m === 'admin' && S.oe) return NAV[s] === 'people' || NAV[s] === 'today' ? NAV[s] : 'ovday'; if (m === 'admin') return s === 'settings' || s === 'setsec' ? 'settings' : 'overview'; if (m === 'delivery') return s === 'snap' ? 'snap' : 'deliver'; return NAV[s]; }
+function navOn() { var s = S.scr, m = S.sess.mode; if (m === 'admin' && S.oe) return NAV[s] === 'people' || NAV[s] === 'today' ? NAV[s] : 'ovday'; if (m === 'admin') return s === 'settings' || s === 'setsec' ? 'settings' : (s === 'home' ? 'home' : 'overview'); if (m === 'delivery') return s === 'snap' ? 'snap' : 'deliver'; return NAV[s]; }
 function navBar(wide) {
   if (!navItems().length) return '';
   var on = navOn(), links = navItems().map(function (x) { return '<a href="#" class="navi' + (wide ? ' label-caps' : '') + '" data-a="go" data-to="' + x[0] + '"' + (x[0] === on ? ' aria-current="page"' : '') + '>' + (wide ? '' : ic(x[2])) + x[1] + '</a>'; }).join('');
@@ -641,7 +710,7 @@ function render() {
   var fresh = S.shown !== scr;
   var tabs = hasNav() && !WIDE.matches;
   /* forms and lists are narrow on a computer, the overview is wide; the first screens are centred and end with the thin chitenge strip */
-  h = topBar() + '<main class="cyp-content' + (S.sess && S.sess.mode === 'admin' && NAV[scr] === 'overview' ? ' cyp-content--wide' : '') + (S.sess ? '' : ' cyp-signin') + (fresh ? ' cyp-enter' : '') + '">' + noticeHtml() + body + '</main>';
+  h = topBar() + '<main class="cyp-content' + (S.sess && S.sess.mode === 'admin' && (NAV[scr] === 'overview' || scr === 'home') ? ' cyp-content--wide' : '') + (S.sess ? '' : ' cyp-signin') + (fresh ? ' cyp-enter' : '') + '">' + noticeHtml() + body + '</main>';
   if (tabs) h += navBar(false);
   if (!S.sess) h += '<div class="cyp-chitenge"></div>';
   var y = window.scrollY, same = S.shown === scr;
@@ -671,7 +740,10 @@ function bgRender() {
   /* beta 1.40 (Mauro, 2/12: "ogni tanto non mi prendeva il tocco" on the counting circle): a redraw while a finger is on the screen
      replaced the button under it, and the touch was lost (10 of 10 in the test). It waits until the finger is up */
   if (S.modal || S.pressing || (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA'))) { S.waiting = true; return; }
+  /* beta 1.51: a redraw from behind (the photos, the data) keeps the focus on the same button (a part just opened, a canteen) */
+  var sel = ae && ae.getAttribute && ae.getAttribute('data-a') ? '[data-a="' + ae.getAttribute('data-a') + '"]' + ['data-k', 'data-id', 'data-to', 'data-w'].map(function (k) { var v = ae.getAttribute(k); return v == null ? '' : '[' + k + '="' + String(v).replace(/"/g, '') + '"]'; }).join('') : '';
   render();
+  if (sel) { var el = document.querySelector(sel); if (el && document.activeElement !== el) try { el.focus({ preventScroll: true }); } catch (e) {} }
 }
 /* the comment and PIN windows live outside the page, so the page under them never moves */
 function drawModal() {
@@ -685,7 +757,7 @@ function openModal(fn) { S.modal = fn; drawModal(); }
 function vvSet() { var v = window.visualViewport; if (!v) return; document.documentElement.style.setProperty('--vvh', Math.round(v.height) + 'px'); document.documentElement.style.setProperty('--vvt', Math.round(v.offsetTop) + 'px'); }
 if (window.visualViewport) { window.visualViewport.addEventListener('resize', vvSet); window.visualViewport.addEventListener('scroll', vvSet); vvSet(); }
 function closeModal() { S.modal = null; drawModal(); if (S.waiting) render(); }
-var NAV = { plan: 'week', today: 'today', people: 'people', menu: 'today', before: 'today', after: 'today', week: 'week', startweek: 'week', endweek: 'week', deliveries: 'week', note: 'week', overview: 'overview', ovcentre: 'overview', ovday: 'overview', settings: 'settings', setsec: 'settings', deliver: 'deliver', snap: 'snap', more: 'more' };
+var NAV = { plan: 'week', today: 'today', people: 'people', menu: 'today', before: 'today', after: 'today', week: 'week', startweek: 'week', endweek: 'week', deliveries: 'week', note: 'week', home: 'home', overview: 'overview', ovcentre: 'overview', ovday: 'overview', settings: 'settings', setsec: 'settings', deliver: 'deliver', snap: 'snap', more: 'more' };
 /* More remembers the page the person came from and what was written on it: a comment is about that page, and Back returns to it with nothing lost */
 /* beta 1.33: the steps given to the Back of the phone. A page of the bar (and the two choices of Deliveries) is the top: the phone keeps no
    step there, so its Back closes the app, except with Enter data, where one step goes back to the choice of the day. Before, every page
@@ -697,10 +769,10 @@ function topHistory() {
 }
 /* beta 1.30: the place on the page is kept when another page opens over it, and found again with Back */
 function go(scr, back) { S.scrollAt = S.scrollAt || {}; if (S.scr) S.scrollAt[S.scr] = window.scrollY; S.backY = back && S.scrollAt[scr] != null ? S.scrollAt[scr] : null; if (S.sess && S.scr && S.scr !== scr) { if (isTop(scr)) topHistory(); else if (!back) { S.hist = (S.hist || []).concat([S.scr]).slice(-20); try { history.pushState({ eat: 1 }, ''); S.depth = (S.depth || 0) + 1; } catch (e) {} } }
-  peopleFlush(); if (S.scr === 'after' && scr !== 'after' && typeof saveDayNote === 'function') saveDayNote(); if (scr === 'settings') S.setSec = ''; if (scr === 'more' && S.scr !== 'more') { S.from = S.scr; S.keepF = S.f; } if (S.oe && (scr === 'ovday' || scr === 'overview' || scr === 'ovcentre' || scr === 'settings')) { S.sess.centre = S.oe.back; S.ovC = S.oe.c; S.ovD = S.oe.d; S.oe = null; } S.scr = scr; S.f = {}; S.fo = {}; S.msg = ''; S.notice = ''; S.good = ''; enter(scr); render(); }
+  peopleFlush(); if (S.scr === 'after' && scr !== 'after' && typeof saveDayNote === 'function') saveDayNote(); if (scr === 'settings') S.setSec = ''; if (scr === 'more' && S.scr !== 'more') { S.from = S.scr; S.keepF = S.f; } if (S.oe && (scr === 'ovday' || scr === 'home' || scr === 'overview' || scr === 'ovcentre' || scr === 'settings')) { S.sess.centre = S.oe.back; S.ovC = S.oe.c; S.ovD = S.oe.d; S.oe = null; } S.scr = scr; S.f = {}; S.fo = {}; S.msg = ''; S.notice = ''; S.good = ''; enter(scr); render(); }
 
 function backFromMore(msg) {
-  var to = S.from && SCREENS[S.from] ? S.from : (S.sess.mode === 'admin' ? 'overview' : (S.sess.mode === 'delivery' ? 'deliver' : 'today'));
+  var to = S.from && SCREENS[S.from] ? S.from : (S.sess.mode === 'admin' ? 'home' : (S.sess.mode === 'delivery' ? 'deliver' : 'today'));
   S.scr = to; S.msg = ''; S.notice = ''; S.good = msg || '';
   if (to === 'people' || !S.keepF) enter(to); else S.f = S.keepF;
   S.keepF = null; render();
@@ -2371,7 +2443,7 @@ function startSession() {
   S.fullNext = true; /* a new sign in reads everything again: the overview also gets the comments */
   S.ovOn = false; S.ovSec = 'plates'; S.ovC = ''; S.from = ''; S.keepF = null;
   S.date = todayStr(); S.today = S.date; S.week = eatMonday(S.date); askDay(false);
-  if (S.sess.mode === 'admin') { S.scr = 'overview'; }
+  if (S.sess.mode === 'admin') { S.scr = 'home'; }
   else if (S.sess.mode === 'delivery') { S.dv = { step: 'start' }; S.scr = 'snap'; }
   else if (!S.sess.nid) S.scr = 'name';
   else S.scr = 'centre'; /* every time the app is opened: which centre, then which day */
@@ -2544,7 +2616,7 @@ function inboxLoad(force) {
     if (!res || !res.ok) return;
     var was = inboxLeft().length, first = !S.inbox; S.inbox = res.items || [];
     var n = inboxLeft().length; KV.set('inboxn', n);
-    if ((first || was !== n) && (S.scr === 'overview' || S.scr === 'deliveries' || S.scr === 'deliver')) bgRender();
+    if ((first || was !== n) && (S.scr === 'home' || S.scr === 'overview' || S.scr === 'deliveries' || S.scr === 'deliver')) bgRender();
   })['catch'](function () { S.inboxBusy = false; S.inboxAt = Date.now(); });
 }
 /* the photos still to check: without the ones just done, whose "done" is still on its way */
@@ -3185,6 +3257,141 @@ A.nameEditSave = function () {
   queue({ kind: 'name_edit', nid: S.f.editId, name: nm, role: S.f.er }); S.f.editId = ''; S.notice = ''; S.good = 'Name saved.'; S.keepScroll = true; render();
 };
 A.nameOff = function (el) { var n = eatFind(view().names, el.getAttribute('data-id')); if (!n || !confirm('Remove ' + n.name + '?')) return; queue({ kind: 'name_off', nid: n.id }); S.f.editId = ''; S.keepScroll = true; render(); };
+/* ===================== Home (beta 1.51) =====================
+   Mauro, 8/12: "una nuova home... il cervello umano è stupido: deve essere facilissimo prendere una decisione, senza chiedersi ma questo cos'è".
+   The first page of the Overview access, in three parts:
+   1. To decide: what the numbers ask the office to do, most serious first, each with the canteen, one sentence and what to do; the whole card opens it.
+   2. The canteens: four numbers each, since the canteen started (eatOverall): meals a day, left over, not accounted, the food traced least.
+   3. Charts: the same three charts as the Charts sheet of the Excel (eatSummary), each with its answer in one sentence above it.
+   Mauro, 8/12: the chart week by week is gone ("settimana in settimana non ha senso": three weeks, the last never over); its code is removed.
+   The detail stays in Overview (this week). */
+var WD3 = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+function hmName(c) { return '<span class="' + placeClass(c.id) + ' ovname"><i class="cyp-swatch"></i>' + esc(shown(c.name)) + '</span>'; }
+function hmDay(d) { return WD3[eatWeekday(d)] + ' ' + Number(d.slice(8, 10)) + ' ' + MO[Number(d.slice(5, 7)) - 1]; }
+function hmWeek(w) { return Number(w.slice(8, 10)) + ' ' + MO[Number(w.slice(5, 7)) - 1]; }
+function hmFood(db, id, n) { var it = eatItem(db, id); return it.unit.toLowerCase().indexOf(it.name.toLowerCase().slice(0, 4)) === 0 ? qtyUnit(n, it.unit) : qtyUnit(n, it.unit) + ' of ' + it.name.toLowerCase(); }
+function hmPct(n, of) { return of ? Math.round(100 * n / of) : null; }
+
+/* what the office has to decide: [level, canteen or null, tag, sentence, what to do, data-a of the card]. 0 food missing, 1 to check, 2 to ask, 3 to know */
+function homeTodo(db, cs, t) {
+  var mon = eatMonday(t), weeks = [eatAddDays(mon, -7), mon], out = [];
+  cs.forEach(function (c) {
+    weeks.forEach(function (w) {
+      var a = eatAccount(db, c.id, w, t), at = 'data-a="ovFridge" data-id="' + c.id + '" data-w="' + w + '"', wk = 'Week of ' + hmWeek(w) + ': ';
+      a.missing.forEach(function (m) {
+        out.push(a.sure ? [0, c, tag('danger', 'Food missing'), wk + esc(hmFood(db, m.id, m.n)) + ' not in the fridge count of ' + hmDay(a.fridge) + (m.portions ? ', about ' + plural(m.portions, 'portion', 'portions') : '') + '.', 'Ask the head cook where it went.', at]
+          : [1, c, tag('warn', 'To check'), wk + esc(hmFood(db, m.id, m.n)) + ' short in the fridge count of ' + hmDay(a.fridge) + '. Food taken out is written on ' + a.storeDaysFood + ' of ' + plural(a.storeDays, 'day', 'days') + '.', 'Ask them to write the food of the other days.', at]);
+      });
+      if (a.unaccBig && a.unacc > 0) out.push([1, c, tag('warn', 'To check'), wk + plural(a.unacc, 'portion', 'portions') + ' cooked and not eaten, not left.', 'Ask where these portions went.', at]);
+      if (a.unaccBig && a.unacc < 0) out.push([1, c, tag('warn', 'To check'), wk + plural(-a.unacc, 'portion', 'portions') + ' more eaten and left than cooked.', 'Ask them to check the portions cooked.', at]);
+      if ((a.maybe || []).length) out.push([2, c, tag('', 'Not written'), wk + a.maybe.map(function (m) { return esc(hmFood(db, m.id, m.n)); }).join(', ') + ' left the store, enough for about ' + plural(a.maybe.reduce(function (x, m) { return x + m.portions; }, 0), 'portion', 'portions') + '. Nothing is written on ' + a.noFood.map(hmDay).join(' and ') + '.', 'Ask them to write the food and the portions of those days.', at]);
+      (a.late || []).forEach(function (m) { out.push([3, c, tag('', 'Note'), wk + 'note ' + m.no + ' (' + esc(hmFood(db, m.id, m.n)) + ', ' + hmDay(m.date) + ') may have come after the fridge count.', 'Check the date on the paper note.', at]); });
+    });
+  });
+  if (inboxCount()) out.push([1, null, tag('warn', 'Photos'), plural(inboxCount(), 'photo', 'photos') + ' of delivery notes to check.', 'Open them and save the notes.', 'data-a="go" data-to="deliveries"']);
+  var gaps = eatNoteGaps(db);
+  if (gaps.length) out.push([2, null, tag('', 'Notes'), 'Delivery note numbers not saved: ' + esc(gapsText(gaps)) + '.', 'Find the paper notes and save them.', 'data-a="go" data-to="deliveries"']);
+  return out.sort(function (x, y) { return x[0] - y[0]; });
+}
+function homeTodoHtml(db, cs, t) {
+  var L = homeTodo(db, cs, t);
+  if (!L.length) return '<div class="hmcalm" data-hmcalm>' + ic('okc') + '<span><b>Nothing to decide.</b> The numbers written so far are in order.</span></div>';
+  return '<div class="hmtodo" data-hmtodo>' + L.map(function (x) {
+    return '<a href="#" class="cyp-card hmtodo__card hmtodo--' + x[0] + '" ' + x[5] + '><span class="hmtodo__top">' + x[2] + (x[1] ? hmName(x[1]) : '') + goIc() + '</span>' +
+      '<span class="hmtodo__text">' + x[3] + '</span><span class="hmtodo__do">' + ic('next') + x[4] + '</span></a>';
+  }).join('') + '</div>';
+}
+
+/* the canteens, four numbers each, since they started */
+function homeBoard(db, cs, sum) {
+  var rows = cs.map(function (c) {
+    var o = sum.c[c.id].o, m = o.meals, l = o.left, low = null;
+    if (o.store) db.items.forEach(function (it) { var f = o.food[it.id]; if (f && f.total && f.pct != null && (!low || f.pctMaybe < low.p)) low = { p: f.pctMaybe, n: it.name.toLowerCase() }; });
+    var una = l.days ? hmPct(l.unacc, l.cooked) : null, lef = l.days ? hmPct(l.left, l.cooked) : null;
+    function fig(v, lab, bad) { return '<span class="hmfig' + (bad ? ' hmfig--warn' : '') + '"><b class="num">' + (v == null ? '–' : v) + (bad ? ic('alert') : '') + '</b><span>' + lab + '</span></span>'; }
+    return '<a href="#" class="hmrow" ' + openAt(c) + '><span class="hmrow__head">' + hmName(c) + '<span class="small muted">' + (m.n ? plural(m.n, 'day', 'days') + ' counted' : 'no day counted') + '</span>' + goIc() + '</span>' +
+      '<span class="hmrow__figs">' + fig(m.n ? nf(m.mean) : null, 'meals a day') + fig(lef == null ? null : lef + '%', 'left over') + fig(una == null ? null : una + '%', 'not accounted', una > 5) +
+      fig(low ? low.p + '%' : null, low ? low.n + ' traced' : 'food traced', low && low.p < 90) + '</span></a>';
+  }).join('');
+  return '<div class="cyp-card hmboard" data-hmboard>' + rows + '</div>' +
+    small('Since each canteen started. Left over and not accounted: share of the portions cooked. Food traced: the food that is written (taken out, or still in the fridge) out of the food that came in; the food traced least is shown. A triangle: not accounted above 5%, food traced under 90%.');
+}
+
+/* ---------- the three charts (the same as the Charts sheet of the Excel) ---------- */
+function hmChart(id, t, finding, body, how) { return '<figure class="cyp-card hmchart" data-chart="' + id + '"><h3 class="hmchart__t label-caps">' + t + '</h3>' + (finding ? '<p class="hmfind">' + finding + '</p>' : '') + body + (how ? '<figcaption class="small muted">' + how + '</figcaption>' : '') + '</figure>'; }
+/* 1. meals a day by day of the week, one row of bars for each canteen, each on its own scale; the dashed line is its mean */
+/* the answers of the three charts, in words (the Home and the Charts sheet of the Excel say the same) */
+function findWeekday(cs, sum) {
+  var best = null;
+  cs.forEach(function (c) { var m = sum.c[c.id].o.meals; if (m.n < 3) return; m.wd.forEach(function (x, i) { if (!x || x.n < 2) return; var r = x.mean / m.mean; if (!best || Math.abs(r - 1) > Math.abs(best.r - 1)) best = { c: c, i: i, v: x.mean, r: r, mean: m.mean }; }); });
+  return best && Math.abs(best.r - 1) >= 0.15 ? shown(best.c.name) + ' on ' + WD[best.i] + ': ' + nf(best.v) + ' meals, ' + Math.round(Math.abs(best.r - 1) * 100) + '% ' + (best.r < 1 ? 'fewer' : 'more') + ' than its usual ' + nf(best.mean) + '.' : 'No day of the week stands out.';
+}
+function leftVals(cs, sum) { return cs.filter(function (c) { return sum.c[c.id].o.left.days; }).map(function (c) { var l = sum.c[c.id].o.left; return { c: c, l: l, left: 100 * l.left / l.cooked, una: 100 * l.unacc / l.cooked }; }); }
+function findLeft(cs, sum) {
+  var v = leftVals(cs, sum); if (!v.length) return '';
+  var w = v.slice().sort(function (a, b) { return b.una - a.una; })[0], r = Math.round(w.una * 10) / 10;
+  return w.una > 5 ? shown(w.c.name) + ': ' + r + '% of the portions cooked are not accounted, above the margin of 5%.' : 'Every canteen is under the margin of 5%: the most not accounted is ' + r + '% of the portions cooked, at ' + shown(w.c.name) + '.';
+}
+function tracedLow(db, cs, sum) {
+  var low = null;
+  cs.forEach(function (c) { var o = sum.c[c.id].o; if (!o.store) return; db.items.forEach(function (it) { var f = o.food[it.id]; if (!f || !f.total || f.pct == null) return; if (!low || f.pctMaybe < low.p) low = { c: c, it: it, p: f.pctMaybe, rest: Math.round((f.gap - f.maybe) * 100) / 100, total: Math.round(f.total * 100) / 100 }; }); });
+  return low;
+}
+function findTraced(db, cs, sum) {
+  var low = tracedLow(db, cs, sum); if (!low) return '';
+  return low.p < 90 ? low.it.name + ' at ' + shown(low.c.name) + ': ' + low.p + '% traced. ' + qtyUnit(low.rest, low.it.unit) + ' of ' + qtyUnit(low.total, low.it.unit) + ' are not written anywhere.' : 'Every food is traced at 90% or more.';
+}
+function chartWeekday(cs, sum) {
+  var rows = '';
+  cs.forEach(function (c) {
+    var m = sum.c[c.id].o.meals; if (!m.n) return;
+    var top = Math.max.apply(null, m.wd.map(function (x) { return x ? x.mean : 0; })) * 1.15, order = [1, 2, 3, 4, 5, 6, 0];
+    rows += '<div class="hmwd"><div class="hmwd__head">' + hmName(c) + '<span class="small muted">mean ' + nf(m.mean) + ' · ' + plural(m.n, 'day', 'days') + '</span></div><div class="hmwd__bars ' + placeClass(c.id) + '" role="img" aria-label="' + esc(shown(c.name)) + ': ' + order.filter(function (i) { return m.wd[i]; }).map(function (i) { return WD3[i] + ' ' + nf(m.wd[i].mean); }).join(', ') + '">' +
+      '<i class="hmwd__mean" style="bottom:' + (20 + 74 * m.mean / top).toFixed(1) + 'px"></i>' +
+      order.map(function (i) { var x = m.wd[i]; return '<span class="hmwd__col" title="' + WD3[i] + (x ? ': ' + nf(x.mean) + ' meals, ' + plural(x.n, 'day', 'days') : ': no day counted') + '"><span class="hmwd__v num">' + (x ? nf(x.mean) : '') + '</span><i style="height:' + (x ? (100 * x.mean / top).toFixed(1) : 0) + '%"></i><span class="hmwd__d">' + WD3[i].slice(0, 2) + '</span></span>'; }).join('') + '</div></div>';
+  });
+  if (!rows) return '';
+  return hmChart('weekday', 'Meals a day, by day of the week', esc(findWeekday(cs, sum)), rows, 'The mean of the days counted on that day of the week. Each canteen on its own scale; the dashed line is its mean.');
+}
+/* 3. leftovers: for each canteen two bars, left over and not accounted, in % of the portions cooked; the margin of 5% is the dashed line */
+function chartLeft(cs, sum) {
+  var vals = leftVals(cs, sum); if (!vals.length) return '';
+  var top = Math.max(10, Math.ceil(Math.max.apply(null, vals.map(function (x) { return Math.max(x.left, Math.abs(x.una)); })) / 5) * 5);
+  function bar(v, cls, lab) { var w = Math.max(0, Math.min(100, 100 * Math.abs(v) / top)); return '<span class="hmlb"><span class="hmlb__l">' + lab + '</span><span class="hmlb__t"><i class="hmlb__m" style="left:' + (500 / top) + '%"></i><i class="' + cls + '" style="width:' + w.toFixed(1) + '%"></i></span><b class="num">' + (Math.round(v * 10) / 10) + '%</b></span>'; }
+  return hmChart('left', 'Leftovers and portions not accounted', esc(findLeft(cs, sum)), vals.map(function (x) {
+    return '<div class="hmlrow"><div class="hmwd__head">' + hmName(x.c) + '<span class="small muted">' + nf(x.l.cooked) + ' portions cooked · ' + plural(x.l.days, 'day', 'days') + '</span></div>' + bar(x.left, 'hmlb--left', 'Left over') + bar(x.una, 'hmlb--una', 'Not accounted') + '</div>';
+  }).join('') + '<div class="hmleg"><span class="hmkey"><i class="hmlb--left"></i>Left over (kept for another day)</span><span class="hmkey"><i class="hmlb--una"></i>Not accounted (cooked − eaten − left)</span><span class="hmkey"><i class="hmkey__m"></i>Margin 5%</span></div>', 'Only the days with the portions cooked, eaten and left written.');
+}
+/* 4. food traced: for each canteen and food the share of the food that came in that is written; the light part fits in days not written */
+function chartTraced(db, cs, sum) {
+  var rows = '';
+  cs.forEach(function (c) {
+    var o = sum.c[c.id].o; if (!o.store) return; var r = '';
+    db.items.forEach(function (it) {
+      var f = o.food[it.id]; if (!f || !f.total || f.pct == null) return;
+      var bad = f.pctMaybe < 90;
+      r += '<span class="hmmeter" title="' + esc(it.name) + ': ' + f.pct + '% written' + (f.pctMaybe > f.pct ? ', ' + (f.pctMaybe - f.pct) + '% maybe on the days not written' : '') + '"><span class="hmmeter__l">' + esc(it.name) + '</span><span class="hmmeter__t"><i class="hmmeter__90"></i><i class="hmmeter__a" style="width:' + f.pct + '%"></i><i class="hmmeter__b" style="width:' + (f.pctMaybe - f.pct) + '%"></i></span>' +
+        '<b class="num' + (bad ? ' hmfig--warn' : '') + '">' + (bad ? ic('alert') : '') + f.pctMaybe + '%</b></span>';
+    });
+    if (r) rows += '<div class="hmlrow"><div class="hmwd__head">' + hmName(c) + '<span class="small muted">' + hmDay(o.store.startDate) + ' to ' + hmDay(o.store.endDate) + '</span></div>' + r + '</div>';
+  });
+  if (!rows) return '';
+  return hmChart('traced', 'Food traced', esc(findTraced(db, cs, sum)), rows + '<div class="hmleg"><span class="hmkey"><i class="hmmeter__a"></i>Written: taken out, or in the fridge</span><span class="hmkey"><i class="hmmeter__b"></i>Maybe used on days not written</span><span class="hmkey"><i class="hmkey__m"></i>90%</span></div>',
+    'Between the first and the last fridge count: the food taken out (written each day) plus the food left in the fridge, out of the food in the fridge at the start plus the food delivered.');
+}
+
+SCREENS.home = function () {
+  var db = view(), cs = canteens(db), t = todayStr();
+  inboxLoad();
+  var sum = eatSummary(db, cs.map(function (c) { return c.id; }), t);
+  var out = '<div class="pagehead"><h1 class="heading-2">Home</h1><span class="muted">' + dayName(t) + '</span></div>';
+  out += h2('To decide') + homeTodoHtml(db, cs, t);
+  out += h2('The canteens') + homeBoard(db, cs, sum);
+  var ch = chartWeekday(cs, sum) + chartLeft(cs, sum) + chartTraced(db, cs, sum);
+  if (ch) out += h2('Charts') + '<div class="hmcharts">' + ch + '</div>';
+  return out + '<div class="two">' + btn('This week, canteen by canteen', 'data-a="go" data-to="overview"', '', 'cal') + btn('Export all data in Excel', 'data-a="export"', '', 'down') + '</div>' +
+    '<p class="small muted center">CYP EAT ' + EAT_VERSION + (S.lastSync ? ' · updated ' + new Date(S.lastSync).toTimeString().slice(0, 5) : '') + '</p>';
+};
 function placesCard(db) {
   var pl = places(db).filter(function (c) { return c.place; });
   return small('The four centres, and other places without a canteen.') +
@@ -3250,7 +3457,7 @@ function backTarget() {
 /* the first page of each access: the overview, the two choices of the Deliveries access, the Daily page of the day chosen */
 A.home = function () {
   if (!S.sess || S.modal) return;
-  var m = S.sess.mode, to = m === 'admin' ? 'overview' : (m === 'delivery' ? 'snap' : (S.sess.centre ? 'today' : 'centre'));
+  var m = S.sess.mode, to = m === 'admin' ? 'home' : (m === 'delivery' ? 'snap' : (S.sess.centre ? 'today' : 'centre'));
   if (m === 'admin') { S.ovC = ''; S.ovD = ''; S.scrollAt = {}; }
   if (m === 'delivery') S.dv = { step: 'start' };
   S.hist = []; if (S.scr === to) render(); else go(to, true); try { window.scrollTo(0, 0); } catch (e) {}
@@ -3359,32 +3566,82 @@ function zipStore(files) {
 }
 function xmlEsc(x) { return String(x == null ? '' : x).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
 function colName(i) { var s = ''; i++; while (i > 0) { var m = (i - 1) % 26; s = String.fromCharCode(65 + m) + s; i = (i - 1 - m) / 26; } return s; }
-function sheetXml(sh) {
-  var rows = [sh.head].concat(sh.rows), widths = sh.head.map(function (x) { return String(x).length; }), out = '';
+function sheetXml(sh, drawing) {
+  var rows = [sh.head].concat(sh.rows), widths = sh.head.map(function (x) { return String(x).length; }), out = '', bold = sh.bold || {};
   rows.forEach(function (row, r) {
-    out += '<row r="' + (r + 1) + '">';
+    out += '<row r="' + (r + 1) + '"' + (sh.plain ? ' ht="15" customHeight="1"' : '') + '>';
     row.forEach(function (v, c) {
       var ref = colName(c) + (r + 1), len = String(v == null ? '' : v).length;
-      if (len > widths[c]) widths[c] = len;
+      if (len > (widths[c] || 0) && !(sh.wrapRow || {})[r]) widths[c] = len;
       if (v == null || v === '') return;
       if (typeof v === 'number' && isFinite(v)) out += '<c r="' + ref + '"><v>' + v + '</v></c>';
-      else out += '<c r="' + ref + '" t="inlineStr"' + (r === 0 ? ' s="1"' : '') + '><is><t xml:space="preserve">' + xmlEsc(v) + '</t></is></c>';
+      else out += '<c r="' + ref + '" t="inlineStr"' + (r === 0 || bold[r] ? ' s="1"' : '') + '><is><t xml:space="preserve">' + xmlEsc(v) + '</t></is></c>';
     });
     out += '</row>';
   });
+  if (sh.widths) widths = sh.widths;
   var cols = widths.map(function (w, i) { return '<col min="' + (i + 1) + '" max="' + (i + 1) + '" width="' + Math.min(60, Math.max(8, w + 2)) + '" customWidth="1"/>'; }).join('');
-  return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>' + cols + '</cols><sheetData>' + out + '</sheetData><autoFilter ref="A1:' + colName(sh.head.length - 1) + rows.length + '"/></worksheet>';
+  /* beta 1.51: the Charts sheet has no frozen first row and no filter; its drawing holds the charts */
+  return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheetViews><sheetView workbookViewId="0"' + (sh.plain ? '/>' : '><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView>') + '</sheetViews>' + (sh.plain ? '<sheetFormatPr defaultRowHeight="15" customHeight="1"/>' : '') + '<cols>' + cols + '</cols><sheetData>' + out + '</sheetData>' + (sh.plain ? '' : '<autoFilter ref="A1:' + colName(sh.head.length - 1) + rows.length + '"/>') + (drawing ? '<drawing r:id="rId1"/>' : '') + '</worksheet>';
+}
+/* beta 1.51 (Mauro, 8/12: "un excel con un data analysis sheet con grafici e tabelle", "deve essere chiarissimo"): a chart of DrawingML,
+   its numbers taken from the cells of its table (and kept in the file, so a phone viewer shows them without computing).
+   k: col (columns), bar (bars across), line. cats: the rows of the categories in column c0; series: a column each, with its colour */
+function chartXml(sheet, k) {
+  var C = 'http://schemas.openxmlformats.org/drawingml/2006/chart', A = 'http://schemas.openxmlformats.org/drawingml/2006/main', q = "'" + sheet.replace(/'/g, "''") + "'!";
+  function ref(c, r1, r2) { return q + '$' + colName(c) + '$' + (r1 + 1) + (r2 == null ? '' : ':$' + colName(c) + '$' + (r2 + 1)); }
+  function txt(t, sz, b) { return '<c:tx><c:rich><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="' + sz + '" b="' + (b ? 1 : 0) + '"/></a:pPr><a:r><a:rPr lang="en-GB" sz="' + sz + '" b="' + (b ? 1 : 0) + '"/><a:t>' + xmlEsc(t) + '</a:t></a:r></a:p></c:rich></c:tx>'; }
+  function strCache(list) { return '<c:strCache><c:ptCount val="' + list.length + '"/>' + list.map(function (v, i) { return '<c:pt idx="' + i + '"><c:v>' + xmlEsc(v) + '</c:v></c:pt>'; }).join('') + '</c:strCache>'; }
+  function numCache(list) { return '<c:numCache><c:formatCode>General</c:formatCode><c:ptCount val="' + list.length + '"/>' + list.map(function (v, i) { return v == null || v === '' ? '' : '<c:pt idx="' + i + '"><c:v>' + v + '</c:v></c:pt>'; }).join('') + '</c:numCache>'; }
+  function ln(col, w, dash) { return '<a:ln w="' + w + '"' + (k.kind === 'line' ? ' cap="rnd"' : '') + '><a:solidFill><a:srgbClr val="' + col + '"/></a:solidFill>' + (dash ? '<a:prstDash val="dash"/>' : '') + '<a:round/></a:ln>'; }
+  var line = k.kind === 'line', n = k.cats.length, r1 = k.r0, r2 = k.r0 + n - 1;
+  var sers = k.series.map(function (x, i) {
+    var sp = line ? '<c:spPr>' + ln(x.color, 28575) + '</c:spPr><c:marker><c:symbol val="circle"/><c:size val="7"/><c:spPr><a:solidFill><a:srgbClr val="' + x.color + '"/></a:solidFill><a:ln w="12700"><a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill></a:ln></c:spPr></c:marker>'
+      : '<c:spPr>' + (x.pattern ? '<a:pattFill prst="wdUpDiag"><a:fgClr><a:srgbClr val="' + x.color + '"/></a:fgClr><a:bgClr><a:srgbClr val="FFFFFF"/></a:bgClr></a:pattFill>' : '<a:solidFill><a:srgbClr val="' + x.color + '"/></a:solidFill>') + '<a:ln w="6350"><a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill></a:ln></c:spPr><c:invertIfNegative val="0"/>';
+    var lbl = x.noLabel ? '' : '<c:dLbls><c:numFmt formatCode="' + (k.fmt || '0') + '" sourceLinked="0"/><c:spPr><a:noFill/><a:ln><a:noFill/></a:ln></c:spPr><c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="900" b="1"><a:solidFill><a:srgbClr val="14213D"/></a:solidFill></a:defRPr></a:pPr><a:endParaRPr lang="en-GB"/></a:p></c:txPr><c:dLblPos val="' + (line ? 't' : (k.stacked ? 'ctr' : 'outEnd')) + '"/><c:showLegendKey val="0"/><c:showVal val="1"/><c:showCatName val="0"/><c:showSerName val="0"/><c:showPercent val="0"/><c:showBubbleSize val="0"/></c:dLbls>';
+    return '<c:ser><c:idx val="' + i + '"/><c:order val="' + i + '"/><c:tx><c:strRef><c:f>' + ref(x.c, k.hr) + '</c:f>' + strCache([x.name]) + '</c:strRef></c:tx>' + sp + lbl +
+      '<c:cat><c:strRef><c:f>' + ref(k.c0, r1, r2) + '</c:f>' + strCache(k.cats) + '</c:strRef></c:cat><c:val><c:numRef><c:f>' + ref(x.c, r1, r2) + '</c:f>' + numCache(x.values) + '</c:numRef></c:val>' + (line ? '<c:smooth val="0"/>' : '') + '</c:ser>';
+  }).join('');
+  var grid = '<c:majorGridlines><c:spPr><a:ln w="6350"><a:solidFill><a:srgbClr val="D5DBE6"/></a:solidFill></a:ln></c:spPr></c:majorGridlines>';
+  var axTx = '<c:txPr><a:bodyPr/><a:lstStyle/><a:p><a:pPr><a:defRPr sz="900"><a:solidFill><a:srgbClr val="4A5568"/></a:solidFill></a:defRPr></a:pPr><a:endParaRPr lang="en-GB"/></a:p></c:txPr>';
+  var axLn = '<c:spPr><a:ln w="6350"><a:solidFill><a:srgbClr val="8A94A6"/></a:solidFill></a:ln></c:spPr>';
+  var horiz = k.kind === 'bar';
+  var body = line ? '<c:lineChart><c:grouping val="standard"/><c:varyColors val="0"/>' + sers + '<c:marker val="1"/><c:axId val="501"/><c:axId val="502"/></c:lineChart>'
+    : '<c:barChart><c:barDir val="' + (horiz ? 'bar' : 'col') + '"/><c:grouping val="' + (k.stacked ? 'stacked' : 'clustered') + '"/><c:varyColors val="0"/>' + sers + '<c:gapWidth val="' + (k.stacked ? 60 : 80) + '"/>' + (k.stacked ? '<c:overlap val="100"/>' : '<c:overlap val="-10"/>') + '<c:axId val="501"/><c:axId val="502"/></c:barChart>';
+  var cat = '<c:catAx><c:axId val="501"/><c:scaling><c:orientation val="' + (horiz ? 'maxMin' : 'minMax') + '"/></c:scaling><c:delete val="0"/><c:axPos val="' + (horiz ? 'l' : 'b') + '"/><c:numFmt formatCode="General" sourceLinked="0"/><c:majorTickMark val="none"/><c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/>' + axLn + axTx + '<c:crossAx val="502"/><c:crosses val="autoZero"/><c:auto val="1"/><c:lblAlgn val="ctr"/><c:lblOffset val="100"/><c:noMultiLvlLbl val="0"/></c:catAx>';
+  var val = '<c:valAx><c:axId val="502"/><c:scaling><c:orientation val="minMax"/>' + (k.max != null ? '<c:max val="' + k.max + '"/>' : '') + '<c:min val="0"/></c:scaling><c:delete val="0"/><c:axPos val="' + (horiz ? 'b' : 'l') + '"/>' + grid +
+    (k.axis ? '<c:title>' + txt(k.axis, 900, false) + '<c:overlay val="0"/></c:title>' : '') + '<c:numFmt formatCode="General" sourceLinked="0"/><c:majorTickMark val="none"/><c:minorTickMark val="none"/><c:tickLblPos val="nextTo"/><c:spPr><a:ln><a:noFill/></a:ln></c:spPr>' + axTx + '<c:crossAx val="501"/><c:crosses val="' + (horiz ? 'max' : 'autoZero') + '"/><c:crossBetween val="between"/></c:valAx>';
+  return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><c:chartSpace xmlns:c="' + C + '" xmlns:a="' + A + '" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><c:roundedCorners val="0"/><c:chart><c:title>' + txt(k.title, 1200, true) + '<c:overlay val="0"/></c:title><c:autoTitleDeleted val="0"/><c:plotArea><c:layout/>' + body + cat + val +
+    '</c:plotArea><c:legend><c:legendPos val="b"/><c:overlay val="0"/>' + axTx + '</c:legend><c:plotVisOnly val="1"/><c:dispBlanksAs val="gap"/></c:chart><c:spPr><a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill><a:ln><a:noFill/></a:ln></c:spPr></c:chartSpace>';
+}
+function drawingXml(charts) {
+  return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">' + charts.map(function (k, i) {
+    return '<xdr:twoCellAnchor editAs="oneCell"><xdr:from><xdr:col>' + k.at[0] + '</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>' + k.at[1] + '</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:to><xdr:col>' + k.at[2] + '</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>' + k.at[3] + '</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to>' +
+      '<xdr:graphicFrame macro=""><xdr:nvGraphicFramePr><xdr:cNvPr id="' + (i + 2) + '" name="' + xmlEsc(k.title) + '"/><xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr><xdr:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></xdr:xfrm><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart"><c:chart xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:id="rId' + (i + 1) + '"/></a:graphicData></a:graphic></xdr:graphicFrame><xdr:clientData/></xdr:twoCellAnchor>';
+  }).join('') + '</xdr:wsDr>';
 }
 function makeXlsx(sheets) {
   var X = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>', M = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main', R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships', P = 'http://schemas.openxmlformats.org/package/2006/relationships';
-  var files = [];
-  files.push({ name: '[Content_Types].xml', text: X + '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>' + sheets.map(function (sh, i) { return '<Override PartName="/xl/worksheets/sheet' + (i + 1) + '.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'; }).join('') + '</Types>' });
-  files.push({ name: '_rels/.rels', text: X + '<Relationships xmlns="' + P + '"><Relationship Id="rId1" Type="' + R + '/officeDocument" Target="xl/workbook.xml"/></Relationships>' });
-  files.push({ name: 'xl/workbook.xml', text: X + '<workbook xmlns="' + M + '" xmlns:r="' + R + '"><bookViews><workbookView/></bookViews><sheets>' + sheets.map(function (sh, i) { return '<sheet name="' + xmlEsc(sh.name) + '" sheetId="' + (i + 1) + '" r:id="rId' + (i + 1) + '"/>'; }).join('') + '</sheets></workbook>' });
-  files.push({ name: 'xl/_rels/workbook.xml.rels', text: X + '<Relationships xmlns="' + P + '">' + sheets.map(function (sh, i) { return '<Relationship Id="rId' + (i + 1) + '" Type="' + R + '/worksheet" Target="worksheets/sheet' + (i + 1) + '.xml"/>'; }).join('') + '<Relationship Id="rId' + (sheets.length + 1) + '" Type="' + R + '/styles" Target="styles.xml"/></Relationships>' });
-  files.push({ name: 'xl/styles.xml', text: X + '<styleSheet xmlns="' + M + '"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>' });
-  sheets.forEach(function (sh, i) { files.push({ name: 'xl/worksheets/sheet' + (i + 1) + '.xml', text: sheetXml(sh) }); });
-  return zipStore(files);
+  var files = [], ov = '', nd = 0, nc = 0;
+  sheets.forEach(function (sh, i) {
+    var ch = sh.charts || [];
+    files.push({ name: 'xl/worksheets/sheet' + (i + 1) + '.xml', text: sheetXml(sh, ch.length) });
+    ov += '<Override PartName="/xl/worksheets/sheet' + (i + 1) + '.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>';
+    if (!ch.length) return;
+    nd++; var d = nd, rels = '';
+    files.push({ name: 'xl/worksheets/_rels/sheet' + (i + 1) + '.xml.rels', text: X + '<Relationships xmlns="' + P + '"><Relationship Id="rId1" Type="' + R + '/drawing" Target="../drawings/drawing' + d + '.xml"/></Relationships>' });
+    files.push({ name: 'xl/drawings/drawing' + d + '.xml', text: drawingXml(ch) });
+    ov += '<Override PartName="/xl/drawings/drawing' + d + '.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/>';
+    ch.forEach(function (k, j) { nc++; files.push({ name: 'xl/charts/chart' + nc + '.xml', text: chartXml(sh.name, k) }); rels += '<Relationship Id="rId' + (j + 1) + '" Type="' + R + '/chart" Target="../charts/chart' + nc + '.xml"/>'; ov += '<Override PartName="/xl/charts/chart' + nc + '.xml" ContentType="application/vnd.openxmlformats-officedocument.drawingml.chart+xml"/>'; });
+    files.push({ name: 'xl/drawings/_rels/drawing' + d + '.xml.rels', text: X + '<Relationships xmlns="' + P + '">' + rels + '</Relationships>' });
+  });
+  var head = [];
+  head.push({ name: '[Content_Types].xml', text: X + '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>' + ov + '</Types>' });
+  head.push({ name: '_rels/.rels', text: X + '<Relationships xmlns="' + P + '"><Relationship Id="rId1" Type="' + R + '/officeDocument" Target="xl/workbook.xml"/></Relationships>' });
+  head.push({ name: 'xl/workbook.xml', text: X + '<workbook xmlns="' + M + '" xmlns:r="' + R + '"><bookViews><workbookView/></bookViews><sheets>' + sheets.map(function (sh, i) { return '<sheet name="' + xmlEsc(sh.name) + '" sheetId="' + (i + 1) + '" r:id="rId' + (i + 1) + '"/>'; }).join('') + '</sheets></workbook>' });
+  head.push({ name: 'xl/_rels/workbook.xml.rels', text: X + '<Relationships xmlns="' + P + '">' + sheets.map(function (sh, i) { return '<Relationship Id="rId' + (i + 1) + '" Type="' + R + '/worksheet" Target="worksheets/sheet' + (i + 1) + '.xml"/>'; }).join('') + '<Relationship Id="rId' + (sheets.length + 1) + '" Type="' + R + '/styles" Target="styles.xml"/></Relationships>' });
+  head.push({ name: 'xl/styles.xml', text: X + '<styleSheet xmlns="' + M + '"><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>' });
+  return zipStore(head.concat(files));
 }
 function saveFile(name, blob) { try { var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); a.remove(); } catch (e) { S.notice = 'This screen cannot save files.'; render(); } }
 function exportXlsx() {
@@ -3496,7 +3753,50 @@ function exportXlsx() {
       if (f.maybe) ana.rows.push([nm, it.name + ' maybe on days not written', Math.round(100 * f.maybe / f.total), '%', f.maybe + ' ' + it.unit + ' on ' + o.store.noFood.join(', ')]);
     });
   });
-  saveFile('CYP-EAT_' + todayStr() + '.xlsx', makeXlsx([ana, people, pday, day].concat(food.rows.length ? [food] : []).concat([rec]).concat(plans.rows.length ? [plans] : []).concat([end, chk, stock, com])));
+  saveFile('CYP-EAT_' + todayStr() + '.xlsx', makeXlsx([chartSheet(db), ana, people, pday, day].concat(food.rows.length ? [food] : []).concat([rec]).concat(plans.rows.length ? [plans] : []).concat([end, chk, stock, com])));
+}
+
+/* beta 1.51 (Mauro, 8/12: "grafici e tabelle, deve essere chiarissimo"): the first sheet, Charts. The three charts of the Home, one under the
+   other, each under its table: the title, the answer in one sentence, how it is counted, the table, then the chart (its numbers are the table's) */
+var XL_HEX = { LUI: '3A5EA8', MIN: 'ECC000', NKW: '319536', MCU: 'AEB616', UKU: 'A17B1A' };
+function chartSheet(db) {
+  var t = todayStr(), all = canteens(db), sum = eatSummary(db, all.map(function (c) { return c.id; }), t), cur = eatMonday(t);
+  var sh = { name: 'Charts', head: ['CYP EAT: the canteens in three charts, ' + dayName(t)], rows: [], bold: {}, plain: true, widths: [30, 14, 14, 14, 14, 14, 14, 14], charts: [] };
+  function push(r, b) { if (b) sh.bold[sh.rows.length + 1] = 1; sh.rows.push(r); return sh.rows.length; }   /* the sheet row (0 = head) of the row pushed */
+  function hex(c) { return XL_HEX[c.id] || '8A94A6'; }
+  push(['Each chart shows the table just above it. The details are in the next sheets (Analysis, Portions a day, Store check by week).']);
+  push(['']);
+  function block(title, answer, how, head, rows, k) {
+    push([title], true); if (answer) push([answer]); push([how]);
+    var hr = push(head, true), r0 = hr + 1; rows.forEach(function (r) { push(r); });
+    k.title = title; k.hr = hr; k.r0 = r0; k.c0 = 0; k.cats = rows.map(function (r) { return String(r[0]); });
+    k.series.forEach(function (x) { x.values = rows.map(function (r) { return r[x.c]; }); });
+    var top = sh.rows.length + 1; k.at = [0, top, 7, top + 20]; sh.charts.push(k);
+    for (var i = 0; i < 22; i++) push(['']);
+  }
+  var r1 = function (x) { return Math.round(x * 10) / 10; }, ord = [1, 2, 3, 4, 5, 6, 0];
+  /* 1. meals a day by day of the week */
+  var cs1 = all.filter(function (c) { return sum.c[c.id].o.meals.n; });
+  if (cs1.length) {
+    var days = ord.filter(function (i) { return cs1.some(function (c) { return sum.c[c.id].o.meals.wd[i]; }); });
+    block('Meals a day, by day of the week', findWeekday(all, sum), 'The mean of the days counted on that day of the week, since each canteen started.', ['Day'].concat(cs1.map(function (c) { return shown(c.name); })),
+      days.map(function (i) { return [WD[i]].concat(cs1.map(function (c) { var x = sum.c[c.id].o.meals.wd[i]; return x ? Math.round(x.mean) : ''; })); }),
+      { kind: 'col', axis: 'meals a day', series: cs1.map(function (c, j) { return { name: shown(c.name), c: j + 1, color: hex(c) }; }) });
+  }
+  /* 3. leftovers */
+  var lv = leftVals(all, sum);
+  if (lv.length) block('Leftovers and portions not accounted, in % of the portions cooked', findLeft(all, sum), 'Only the days with the portions cooked, eaten and left written. Not accounted = cooked − eaten − left. The margin is 5%.', ['Canteen', 'Left over %', 'Not accounted %', 'Portions cooked', 'Days'],
+    lv.map(function (x) { return [shown(x.c.name), r1(x.left), r1(x.una), x.l.cooked, x.l.days]; }),
+    { kind: 'bar', axis: '% of the portions cooked', fmt: '0.0', max: Math.max(10, Math.ceil(Math.max.apply(null, lv.map(function (x) { return Math.max(x.left, Math.abs(x.una)); })) / 5) * 5), series: [{ name: 'Left over %', c: 1, color: '0091D5' }, { name: 'Not accounted %', c: 2, color: '0A2A5C' }] });
+  /* 4. food traced */
+  var tr = [];
+  all.forEach(function (c) { var o = sum.c[c.id].o; if (!o.store) return; db.items.forEach(function (it) { var f = o.food[it.id]; if (!f || !f.total || f.pct == null) return;
+    tr.push([shown(c.name) + ', ' + it.name.toLowerCase(), f.pct, f.pctMaybe - f.pct, Math.max(0, 100 - f.pctMaybe), Math.round(f.total * 100) / 100, it.unit, dayName(o.store.startDate), dayName(o.store.endDate)]); }); });
+  if (tr.length) block('Food traced, in % of the food that came in', findTraced(db, all, sum), 'Between the first and the last fridge count: written = taken out (each day) + left in the fridge; maybe = what fits in the days with nothing written; the rest is not written anywhere. Under 90% is to check.',
+    ['Canteen and food', 'Written %', 'Maybe %', 'Not written %', 'Came in', 'Unit', 'From', 'To'], tr,
+    { kind: 'bar', stacked: true, max: 100, fmt: '0;-0;;', axis: '% of the food that came in', series: [{ name: 'Written %', c: 1, color: '0B5FA5' }, { name: 'Maybe %', c: 2, color: '0091D5', pattern: true }, { name: 'Not written %', c: 3, color: 'D5DBE6' }] });
+  if (!sh.charts.length) push(['Nothing counted yet.']);
+  return sh;
 }
 
 /* ===================== events ===================== */
