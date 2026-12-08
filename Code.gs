@@ -1,6 +1,6 @@
 /* CYP EAT: the rules. The same text runs in the Google script (shared database), in the app (to show a change at once)
    and in the tests. Plain ES5 so it runs everywhere. */
-var EAT_VERSION = 'beta 1.49';
+var EAT_VERSION = 'beta 1.50';
 var EAT_MEALS = ['Breakfast', 'Lunch', 'Dinner'];
 /* the meals a centre can have now (20/11: breakfast is left out for now; old breakfast counts are still read) */
 var EAT_MEALS_ON = ['Lunch', 'Dinner'];
@@ -445,7 +445,42 @@ function eatUsesOfDay(db, centre, date) {
    "missing" only when every day of the week has its daily count: food cooked on a day without a count shows as short too. Days not written,
    no menu of the week, fridge not counted are gaps, not findings: verdict part (not complete) or none (nothing written), in grey. */
 var EAT_TOL = { store: 0.1, about: 0.2, portions: 0.05 };
-function eatShortBig(x) { return !!x && x.diff != null && x.diff < 0 && -x.diff > (x.about ? EAT_TOL.about : EAT_TOL.store) * ((x.start || 0) + (x.inn || 0)); }
+/* beta 1.50 (Mauro, 8/12: "2 polli a Nkwazi", "cerchiamo di creare un modello con tutte le conoscenze statistiche"): a fridge difference is a
+   finding only beyond what the measures can miss without a scale. Errors taken: each count ± half a unit or 5% (± one unit or 20% when "about"), the food taken
+   out ± 5%, the delivery notes ± 2%; the difference counts when it is above 1.96 times their combined error (95%). Nkwazi 4/12: 2.19 chickens on
+   20 that passed, error 1.19, limit 2.34: not a finding. */
+function eatShortTol(x) {
+  if (!x) return 0;
+  var ce = x.about ? Math.max(1, 0.2 * (x.counted || 0)) : Math.max(0.5, 0.05 * (x.counted || 0)), cs = Math.max(0.5, 0.05 * (x.start || 0)), cu = 0.05 * (x.used || 0), ci = 0.02 * (x.inn || 0);
+  return 1.96 * Math.sqrt(ce * ce + cs * cs + cu * cu + ci * ci);
+}
+function eatShortBig(x) { return !!x && x.diff != null && x.diff < 0 && -x.diff > eatShortTol(x); }
+/* beta 1.50: food a portion at a centre (in the unit the cooks take it out), mean, spread and number of counted days in the 4 weeks before 'to'.
+   With fewer than 3 days of its own, it leans on the other canteens (weight n/(n+3)). */
+function eatPortionStats(db, centre, id, to) {
+  var from = eatAddDays(to, -28), own = [], all = [];
+  db.centres.forEach(function (c) {
+    for (var d = from; d <= to; d = eatAddDays(d, 1)) {
+      if (!eatCountedDay(db, c.id, d).counted) continue;
+      var u = eatDayUse(db, c.id, d); if (u.base == null || u.skipped || !(u.used[id] > 0)) continue;
+      var b = eatBaseOf(u, id); if (!(b > 0)) continue;
+      (c.id === centre ? own : all).push(u.used[id] / b);
+    }
+  });
+  var st = function (a) { var n = a.length, m = 0, v = 0; a.forEach(function (x) { m += x; }); m = n ? m / n : null; a.forEach(function (x) { v += (x - m) * (x - m); }); return { n: n, mean: m, sd: n > 1 ? Math.sqrt(v / (n - 1)) : null }; };
+  var o = st(own), p = st(own.concat(all)); if (!p.n) return null;
+  var w = o.n / (o.n + 3), mean = o.n ? w * o.mean + (1 - w) * p.mean : p.mean, sd = (o.n > 2 ? o.sd : p.sd) || mean * 0.2;
+  return { mean: mean, sd: sd, n: o.n };
+}
+/* beta 1.50: portions eaten on a day of a centre: the count when there is one, else the mean of the counted days in the 4 weeks before (with spread) */
+function eatPortionsDay(db, centre, d) {
+  var cs = eatCountedDay(db, centre, d), u = eatDayUse(db, centre, d);
+  if (cs.counted && u.base != null) return { mean: u.base, sd: 0, counted: true };
+  var a = []; for (var x = eatAddDays(d, -28); x < d; x = eatAddDays(x, 1)) { if (!eatCountedDay(db, centre, x).counted) continue; var v = eatDayUse(db, centre, x); if (v.base != null && !v.skipped && v.base > 0) a.push(v.base); }
+  if (!a.length) return null;
+  var m = a.reduce(function (s, y) { return s + y; }, 0) / a.length, sd = a.length > 1 ? Math.sqrt(a.reduce(function (s, y) { return s + (y - m) * (y - m); }, 0) / (a.length - 1)) : m * 0.15;
+  return { mean: m, sd: sd, counted: false };
+}
 function eatUnaccBig(unacc, cooked) { return !!unacc && Math.abs(unacc) > EAT_TOL.portions * (cooked || 0); }
 function eatAccount(db, centre, monday, today) {
   var cen = eatCentre(db, centre), meals = cen ? cen.meals : [], left = eatLeft(db, centre), sun = eatAddDays(monday, 6);
@@ -474,10 +509,35 @@ function eatAccount(db, centre, monday, today) {
   }
   var ns = eatNotes(db, monday, sun); for (var n = 0; n < ns.length; n++) { if (!eatNoteHas(ns[n], centre)) continue; out.notes++; var q = eatNoteQ(ns[n], centre); for (var qid in q) if (q[qid] != null && eatItem(db, qid)) fo(qid).inn += q[qid]; }
   var w = eatWeekCheck(db, centre, monday, today); out.fridge = w.endDate; out.storeStart = w.startDate; out.storeDays = w.days; out.storeDaysFood = w.daysFood; out.sure = w.daysFood >= w.days; out.small = 0;
+  /* beta 1.50 (Mauro, 8/12: "il food missing non tiene conto di un utilizzo nel weekend"): the days of the period without the food taken out
+     (weekend, a day not written) can hold portions: about the mean of the counted days. A food short is "maybe used on the days not written" when
+     the portions it makes (shortfall ÷ food a portion) fit in those days, one main food for all their portions and a second for up to a quarter;
+     the biggest first. Only what does not fit stays short. And a delivery note of the last day of the period, or the day before, with the
+     quantity short, maybe came after the count. */
+  out.maybe = []; out.late = []; out.noFood = w.noFood || [];
+  var capLo = 0, capHi = 0, capMean = 0, shorts = [];
+  out.noFood.forEach(function (d) { var pd = eatPortionsDay(db, centre, d); if (!pd) return; capMean += pd.mean; capHi += pd.mean + 1.645 * pd.sd; capLo += Math.max(0, pd.mean - 1.645 * pd.sd); });
+  capHi *= 1.25;
+  for (var sid0 in w.items) { var s0 = w.items[sid0]; if (s0.diff != null && s0.diff < 0 && eatShortBig(s0)) shorts.push(sid0); }
+  var lateNotes = eatNotes(db, eatAddDays(w.to, -1), w.to).filter(function (n) { return eatNoteHas(n, centre); });
+  shorts.forEach(function (sid1) {
+    var miss1 = -w.items[sid1].diff;
+    lateNotes.forEach(function (n) { var q = eatNoteQ(n, centre)[sid1]; if (q > 0 && Math.abs(q - miss1) <= Math.max(0.5, 0.1 * q)) { out.late.push({ id: sid1, no: n.data.no, date: n.date, n: q }); w.items[sid1].late = true; } });
+  });
+  shorts.map(function (sid2) { var it = eatItem(db, sid2), ps = eatPortionStats(db, centre, sid2, w.to), miss = -w.items[sid2].diff, use = it.per ? miss * it.per : miss;
+      return { id: sid2, miss: miss, ps: ps, need: ps && ps.mean > 0 ? use / ps.mean : null }; })
+    .filter(function (x) { return !w.items[x.id].late; })
+    .sort(function (x, y) { return (y.need || 0) - (x.need || 0); })
+    .forEach(function (x) {
+      if (x.need == null || capHi <= 0 || x.need > capHi) return;
+      capHi -= x.need; w.items[x.id].maybe = true;
+      out.maybe.push({ id: x.id, n: Math.round(x.miss * 100) / 100, portions: Math.round(x.need), days: out.noFood.slice() });
+    });
   for (var sid in w.items) {
     var s = w.items[sid]; if (!s.start && !s.inn && !s.used && !s.counted) continue;
     var z = fo(sid); z.expected = s.expected; z.counted = s.counted; z.diff = s.diff; z.about = s.about; if (s.about) out.fridgeAbout = true;
-    z.big = eatShortBig(s);
+    z.tol = Math.round(eatShortTol(s) * 100) / 100; z.maybe = !!s.maybe; z.late = !!s.late;
+    z.big = eatShortBig(s) && !s.maybe && !s.late;
     if (s.diff != null && s.diff < 0 && !z.big) out.small++;
     if (z.big) {
       var it = eatItem(db, sid), miss = -s.diff, useMiss = eatConv(it, miss, 'unit').use, per = z.base ? z.use / z.base : null;
@@ -487,6 +547,61 @@ function eatAccount(db, centre, monday, today) {
   for (var fid in out.food) { var f2 = out.food[fid]; f2.inn = Math.round(f2.inn * 100) / 100; f2.plan = Math.round(f2.plan * 100) / 100; f2.out = Math.round(f2.out * 100) / 100; f2.per = f2.base ? f2.use / f2.base : null; }
   out.unaccBig = eatUnaccBig(out.unacc, out.cooked);
   out.verdict = out.missing.length && out.sure ? 'danger' : (out.missing.length || out.unaccBig ? 'warn' : (!out.done && !out.part && !out.eatenDays && !out.fridge ? 'none' : (out.none || out.part ? 'part' : 'ok')));
+  return out;
+}
+/* beta 1.50 (Mauro, 8/12: "overview più generale: come le canteen gestiscono gli avanzi, media di pasti al giorno e picchi, percentuale di utilizzo
+   del cibo ordinato"): one canteen since its first count, all weeks together.
+   meals: the counted days, mean, spread, lowest and highest, and the mean of each weekday (Sun..Sat);
+   left: portions cooked, left at the end, not accounted, on the days with the three written;
+   food: from the first fridge count to the last: in = start + delivered, traced = taken out + counted at the end, maybe = could be the days
+   without the food written (as in eatAccount), and the rest not traced. */
+function eatOverall(db, centre, today) {
+  var out = { first: '', last: '', meals: { n: 0, mean: null, sd: null, min: null, max: null, minDay: '', maxDay: '', wd: [] }, left: { days: 0, cooked: 0, left: 0, unacc: 0 }, food: {}, store: null };
+  var days = [], i, e, d;
+  for (i = 0; i < db.entries.length; i++) { e = db.entries[i]; if (!e.del && e.centre === centre && (!out.first || e.date < out.first)) out.first = e.date; }
+  if (!out.first) return out;
+  var wd = [[], [], [], [], [], [], []];
+  for (d = out.first; d <= today; d = eatAddDays(d, 1)) {
+    if (!eatCountedDay(db, centre, d).counted) continue;
+    var u = eatDayUse(db, centre, d); if (u.base == null || u.skipped || !(u.base > 0)) continue;
+    days.push({ d: d, n: u.base }); wd[eatWeekday(d)].push(u.base);
+    var na = eatUnacc(u); if (na != null) { out.left.days++; out.left.cooked += u.cookedP; out.left.left += u.leftPortions; out.left.unacc += na; }
+  }
+  var m = out.meals; m.n = days.length;
+  if (m.n) {
+    m.mean = days.reduce(function (s2, x) { return s2 + x.n; }, 0) / m.n;
+    m.sd = m.n > 1 ? Math.sqrt(days.reduce(function (s2, x) { return s2 + (x.n - m.mean) * (x.n - m.mean); }, 0) / (m.n - 1)) : 0;
+    days.forEach(function (x) { if (m.min == null || x.n < m.min) { m.min = x.n; m.minDay = x.d; } if (m.max == null || x.n > m.max) { m.max = x.n; m.maxDay = x.d; } });
+    m.wd = wd.map(function (a) { return a.length ? { n: a.length, mean: a.reduce(function (s2, x) { return s2 + x; }, 0) / a.length } : null; });
+  }
+  /* the store between the first and the last count */
+  var cs = [];
+  var anyQ = function (x) { for (var k in (x.data.q || {})) if (x.data.q[k] != null && !(x.data.nc || {})[k]) return true; return false; };
+  for (i = 0; i < db.entries.length; i++) { e = db.entries[i]; if (!e.del && e.centre === centre && (e.type === 'endweek' || e.type === 'startweek') && anyQ(e)) cs.push({ e: e, k: eatCountKey(e, db), st: eatCountAtStart(db, e) }); }
+  cs.sort(function (x, y) { return x.k < y.k ? -1 : (x.k > y.k ? 1 : 0); });
+  if (cs.length < 2) return out;
+  var a0 = cs[0], b0 = cs[cs.length - 1], from = a0.st ? a0.e.date : eatAddDays(a0.e.date, 1), to = b0.st ? eatAddDays(b0.e.date, -1) : b0.e.date;
+  if (to < from) return out;
+  out.store = { from: from, to: to, startDate: a0.e.date, endDate: b0.e.date, noFood: [] };
+  db.items.forEach(function (it) { if (!it.stock) return; var q0 = a0.e.data.q || {}, q1 = b0.e.data.q || {};
+    out.food[it.id] = { start: (a0.e.data.nc || {})[it.id] ? null : (q0[it.id] || 0), inn: 0, used: 0, end: (b0.e.data.nc || {})[it.id] ? null : (q1[it.id] || 0), usedOk: true, maybe: 0 }; });
+  var ns = eatNotes(db, from, to); ns.forEach(function (n) { if (!eatNoteHas(n, centre)) return; var q = eatNoteQ(n, centre); for (var k in q) if (out.food[k] && q[k] > 0) out.food[k].inn += q[k]; });
+  for (d = from; d <= to; d = eatAddDays(d, 1)) {
+    var uses = eatUsesOfDay(db, centre, d), food = false;
+    uses.forEach(function (x) { if (!x.hasBefore) return; food = true; for (var id in out.food) { if (!(id in x.used)) continue; if (x.usedU[id] == null) { out.food[id].usedOk = false; continue; } out.food[id].used += x.usedU[id]; } });
+    if (!food) out.store.noFood.push(d);
+  }
+  /* what the days without food written can hold, given to the foods not traced, the biggest first (as in eatAccount) */
+  var cap = 0; out.store.noFood.forEach(function (x) { var pd = eatPortionsDay(db, centre, x); if (pd) cap += pd.mean + 1.645 * pd.sd; }); cap *= 1.25;
+  var gaps = [];
+  for (var fid in out.food) {
+    var f = out.food[fid], it2 = eatItem(db, fid); f.inn = Math.round(f.inn * 100) / 100; f.used = Math.round(f.used * 100) / 100;
+    f.total = f.start == null ? null : f.start + f.inn; f.traced = f.end == null || !f.usedOk ? null : f.used + f.end;
+    f.gap = f.total == null || f.traced == null ? null : Math.round((f.total - f.traced) * 100) / 100;
+    if (f.gap > 0) { var ps = eatPortionStats(db, centre, fid, to); if (ps && ps.mean > 0) gaps.push({ id: fid, need: (it2.per ? f.gap * it2.per : f.gap) / ps.mean }); }
+  }
+  gaps.sort(function (x, y) { return y.need - x.need; }).forEach(function (g) { if (g.need <= cap) { cap -= g.need; out.food[g.id].maybe = out.food[g.id].gap; } });
+  for (fid in out.food) { f = out.food[fid]; f.pct = f.total > 0 && f.traced != null ? Math.min(100, Math.round(100 * f.traced / f.total)) : null; f.pctMaybe = f.total > 0 && f.traced != null ? Math.min(100, Math.round(100 * (f.traced + f.maybe) / f.total)) : null; }
   return out;
 }
 /* per plate needs the quantities after and the people count */
@@ -641,22 +756,35 @@ function eatBaseOf(use, id) {
 
 /* stock of one centre. A count at the start of a day (startweek) comes before that day's deliveries and meals;
    a count at the end of a day (endweek) comes after them. atStart: the stock in the morning of upTo, before its count. */
-function eatCountKey(e) { return e.type === 'startweek' ? e.date + '|0' : (e.type === 'endweek' ? e.date + '|2' : ''); }
+/* beta 1.50 (Mauro, 8/12: "quando fai l'ordine, il cibo non arriva immediatamente"): a fridge count made in the morning, before the deliveries
+   and the cooking of its day, is the stock at the start of that day. Said in the count (data.when 'start' or 'end'); for the counts without it,
+   seen from the notes of the same day: the fridge holds less than half of what they bring, so they came after the count (Minsundu 30/11:
+   0.5 chickens counted, 22 delivered that day and cooked the next) */
+function eatCountAtStart(db, e) {
+  if (!e) return false; if (e.type === 'startweek') return true; if (e.type !== 'endweek') return false;
+  if (e.data.when === 'start') return true; if (e.data.when === 'end') return false;
+  var before = 0, after = 0;
+  for (var i = 0; i < db.entries.length; i++) { var n = db.entries[i]; if (n.del || n.type !== 'note' || n.data.off || n.date !== e.date || !eatNoteHas(n, e.centre)) continue;
+    var q = eatNoteQ(n, e.centre); for (var k in q) { if (!(q[k] > 0) || !e.data.q || e.data.q[k] == null || (e.data.nc && e.data.nc[k])) continue; if (e.data.q[k] < q[k] * 0.5) before++; else after++; } }
+  return before > 0 && before >= after;
+}
+function eatCountKey(e, db) { return e.type === 'startweek' ? e.date + '|0' : (e.type === 'endweek' ? e.date + (db && eatCountAtStart(db, e) ? '|0' : '|2') : ''); }
 function eatStock(db, centre, upTo, atStart) {
   var lim = upTo + (atStart ? '|0' : '|2'), last = null, lastK = '', i, e, k;
   for (i = 0; i < db.entries.length; i++) {
     e = db.entries[i];
     if (e.del || e.centre !== centre) continue;
-    k = eatCountKey(e); if (!k || k >= lim) continue;
+    k = eatCountKey(e, db); if (!k || k >= lim) continue;
     if (!last || k > lastK) { last = e; lastK = k; }
   }
   var first, lastDay = atStart ? eatAddDays(upTo, -1) : upTo, out = {}, items = db.items;
-  if (last) first = last.type === 'startweek' ? last.date : eatAddDays(last.date, 1);
+  var lastStart = eatCountAtStart(db, last);
+  if (last) first = lastStart ? last.date : eatAddDays(last.date, 1);
   else { first = upTo; for (i = 0; i < db.entries.length; i++) { e = db.entries[i]; if (!e.del && e.centre === centre && e.date < first) first = e.date; } }
   for (i = 0; i < items.length; i++) {
     var it = items[i]; if (!it.stock) continue;
     var start = last ? (last.data.nc && last.data.nc[it.id] ? null : (last.data.q[it.id] != null ? last.data.q[it.id] : 0)) : 0;
-    out[it.id] = { start: start, startDate: last ? last.date : '', startKind: last ? (last.type === 'startweek' ? 'start' : 'end') : '', inn: 0, used: 0, usedOk: true, expected: null };
+    out[it.id] = { start: start, startDate: last ? last.date : '', startKind: last ? (lastStart ? 'start' : 'end') : '', inn: 0, used: 0, usedOk: true, expected: null };
   }
   for (i = 0; i < db.entries.length; i++) {
     e = db.entries[i];
@@ -697,10 +825,17 @@ function eatWeekCount(db, centre, monday, type) {
    + delivered − cooked (from the daily counts) = expected; next to it the count at the end of the week, and the difference.
    Without a count at the end of the week it runs to today (Sunday at most). */
 function eatWeekCheck(db, centre, monday, today) {
-  var sun = eatAddDays(monday, 6), end = eatWeekCount(db, centre, monday, 'endweek'), sw = eatWeekCount(db, centre, monday, 'startweek');
-  if (sw && end && sw.date > end.date) sw = null;
-  var to = end ? end.date : (sun < today ? sun : today), from = sw ? sw.date : monday;
-  var out = { from: from, to: to, endDate: end ? end.date : '', startDate: sw ? sw.date : '', startCounted: !!sw, days: 0, daysFood: 0, daysSkipped: 0, items: {} };
+  /* beta 1.50: a count made in the morning (eatCountAtStart) starts the week it is in, and ends the week before when it is a Monday:
+     the counts of Monday morning close the week that ended on Sunday */
+  var sun = eatAddDays(monday, 6), nextMon = eatAddDays(monday, 7), cs = [], sw = null, end = null;
+  for (var ci = 0; ci < db.entries.length; ci++) { var ce = db.entries[ci]; if (ce.del || ce.centre !== centre || (ce.type !== 'endweek' && ce.type !== 'startweek') || ce.date < monday || ce.date > nextMon) continue;
+    cs.push({ e: ce, k: eatCountKey(ce, db), st: eatCountAtStart(db, ce) }); }
+  cs.sort(function (x, y) { return x.k < y.k ? -1 : (x.k > y.k ? 1 : 0); });
+  for (ci = 0; ci < cs.length; ci++) if (cs[ci].st && cs[ci].e.date <= sun) { sw = cs[ci]; break; }
+  for (ci = cs.length - 1; ci >= 0; ci--) { var cc = cs[ci]; if (sw && cc.k <= sw.k) break; if ((!cc.st && cc.e.date <= sun) || (cc.st && cc.e.date > monday)) { end = cc; break; } }
+  var endStart = !!(end && end.st); sw = sw ? sw.e : null; end = end ? end.e : null;
+  var to = end ? (endStart ? eatAddDays(end.date, -1) : end.date) : (sun < today ? sun : today), from = sw ? sw.date : monday;
+  var out = { from: from, to: to, endDate: end ? end.date : '', endAtStart: endStart, startDate: sw ? sw.date : '', startCounted: !!sw, days: 0, daysFood: 0, daysSkipped: 0, noFood: [], items: {} };
   var st = sw ? null : eatStock(db, centre, monday, true), i, e, id, x;
   function r2(v) { return Math.round(v * 100) / 100; }
   for (i = 0; i < db.items.length; i++) {
@@ -730,7 +865,7 @@ function eatWeekCheck(db, centre, monday, today) {
         out.items[id].used += u.usedU[id];
       }
     }
-    if (food) out.daysFood++; else if (skip) out.daysSkipped++;
+    if (food) out.daysFood++; else { out.noFood.push(d); if (skip) out.daysSkipped++; }
   }
   for (id in out.items) {
     x = out.items[id]; x.inn = r2(x.inn); x.used = r2(x.used);
@@ -1151,6 +1286,7 @@ function eatClean(db, type, d) {
     for (var abk in cab) { if (cw.nc[abk] || !eatItem(db, abk)) delete cab[abk]; }
     for (abk in cab) { cw.ab = cab; break; }
     if (anyAlt) cw.alt = calt;
+    if (type === 'endweek' && (d.when === 'start' || d.when === 'end')) cw.when = d.when;   /* beta 1.50: counted in the morning or in the evening */
     return cw;
   }
   if (type === 'note') { var nq = qs(d.q), q2 = {}; for (var k2 in nq) if (k2 !== 'pcs' && nq[k2] != null && nq[k2] > 0) q2[k2] = nq[k2]; var dy = Math.round(Number(d.days)); var parts = [], psrc = d.parts || [];
