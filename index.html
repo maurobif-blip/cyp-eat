@@ -193,6 +193,7 @@ button, a, label, select, input, textarea, [data-a] { touch-action: manipulation
 .inboxnav .cyp-btn { min-width: 112px; }
 .inboxrow { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; background: none; border: 0; padding: 8px 0; min-height: 56px; cursor: pointer; font: inherit; color: inherit; }
 .inboxthumb { width: 56px; height: 72px; object-fit: cover; border-radius: 6px; background: var(--cyp-surface-2, #eee); flex: none; }
+.ovbig { font-size: 1.375rem; line-height: 1; }
 </style>
 </head>
 <body>
@@ -1350,7 +1351,9 @@ function countScreen() {
   var days = [0, 1, 2, 3, 4, 5, 6].map(function (i) { var d = eatAddDays(mon, i); return [d, dayName(d), d > t]; });
   return weekLink() + title(start ? 'Start of the week' : 'Stock in the fridge') + '<p>' + (start ? 'What is in the store and in the cold room at the start of the week, before any food is taken out' : 'What is in the store and in the fridge, once a week') + ' · ' + esc(centreName(S.sess.centre)) + '</p>' +
     (start ? '' : helpFold(banner('', 'Choose one day of the week for this count and always count on that same day, every week, after the last meal. Then the weeks can be compared.'))) +
-    card(selectField('Day of the count', 'cday', days, f.date, 'countDaySel', dayName(f.date) + (start ? ', morning' : ', evening'))) +
+    card(selectField('Day of the count', 'cday', days, f.date, 'countDaySel', dayName(f.date) + (start ? ', morning' : (f.when === 'start' ? ', morning' : ', evening'))) +
+      /* beta 1.50 (Mauro, 8/12: "il cibo non arriva immediatamente"): a count made in the morning is before the deliveries and the cooking of that day */
+      (start ? '' : choice('When did you count?', [{ l: 'In the morning, before the deliveries and the cooking', on: f.when === 'start', at: 'data-a="countWhen" data-w="start"' }, { l: 'In the evening, after the last meal', on: f.when === 'end', at: 'data-a="countWhen" data-w="end"' }]))) +
     card(rows) +
     btn(start ? 'Save the start of the week' : 'Save and carry to next week', 'data-a="saveCount"', 'primary block');
 }
@@ -2128,6 +2131,26 @@ SCREENS.ovday = function () {
    fridge, portions not accounted, above the margin); what is not written yet is grey */
 var VERDICT = { danger: ['danger', 'Food missing'], warn: ['warn', 'To check'], ok: ['ok', 'Good'], part: ['', 'Not complete'], none: ['', 'Nothing written'] };
 function verdictTag(a) { var v = VERDICT[a.verdict] || VERDICT.none; return tag(v[0], v[1]); }
+/* beta 1.50 (Mauro, 8/12: "una visione più generale: come le canteen gestiscono gli avanzi, media di pasti al giorno e picchi, percentuale di
+   utilizzo del cibo ordinato (tracciabilità)"): each canteen since its first day, all the weeks together (eatOverall) */
+function generalCard(db, cs, t) {
+  var WDL = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'], big = function (v) { return '<strong class="num ovbig">' + v + '</strong>'; };
+  return cs.map(function (c) {
+    var o = eatOverall(db, c.id, t), m = o.meals, l = o.left, rows = '';
+    if (m.n) {
+      rows += row('', 'Meals a day', plural(m.n, 'counted day', 'counted days') + ' · from ' + nf(m.min) + ' (' + WDL[eatWeekday(m.minDay)] + ' ' + dmy(m.minDay).slice(0, 5) + ') to ' + nf(m.max) + ' (' + WDL[eatWeekday(m.maxDay)] + ' ' + dmy(m.maxDay).slice(0, 5) + ')', big(nf(Math.round(m.mean))),
+        m.wd.map(function (x, i) { if (!x) return ''; var r = x.mean / m.mean, v = WDL[i] + ' ' + nf(Math.round(x.mean)); return r >= 1.25 || r <= 0.75 ? tag('warn', v) : tag('', v); }).join(' '));
+    } else rows += row('', 'Meals a day', 'No day counted yet', '');
+    rows += l.days ? row('', 'Leftovers', 'of ' + nf(l.cooked) + ' portions cooked, on ' + plural(l.days, 'day', 'days') + ' · not accounted ' + Math.round(100 * l.unacc / l.cooked) + '%', big(Math.round(100 * l.left / l.cooked) + '%')) : row('', 'Leftovers', 'Not written yet', '');
+    if (o.store) {
+      db.items.forEach(function (it) { var f = o.food[it.id]; if (!f || !f.total || f.pct == null) return;
+        var rest = Math.round((f.gap - f.maybe) * 100) / 100;
+        rows += row('', esc(it.name) + ' traced', (f.pctMaybe > f.pct ? '+' + (f.pctMaybe - f.pct) + '% maybe on the days not written' : 'of ' + qtyUnit(Math.round(f.total * 100) / 100, it.unit)) + (f.pctMaybe < 90 && rest > 0 ? ' · ' + qtyUnit(rest, it.unit) + ' not traced' : ''), f.pctMaybe < 90 ? tag('warn', f.pct + '%') : big(f.pct + '%')); });
+      rows += '<p class="small muted">Food traced, ' + dayName(o.store.startDate) + ' to ' + dayName(o.store.endDate) + ': taken out (written) + left in the fridge, out of the stock at the start + delivered.' + (o.store.noFood.length ? ' Days without the food written: ' + o.store.noFood.map(function (d) { return WDL[eatWeekday(d)] + ' ' + dmy(d).slice(0, 5); }).join(', ') + '.' : '') + '</p>';
+    } else rows += row('', 'Food traced', 'Needs two fridge counts', '');
+    return h3('<span class="' + placeClass(c.id) + ' ovname"><i class="cyp-swatch"></i>' + esc(shown(c.name)) + '</span>') + list(rows);
+  }).join('') + small('Yellow: a day of the week a quarter above or below the mean; food traced under 90%.');
+}
 function shortTag(a) { return tag(a.sure ? 'danger' : 'warn', plural(a.missing.length, 'food', 'foods') + ' short'); }
 function useWords(it, v) { return v == null ? '–' : (it.use === 'kg' ? Math.round(v * 1000) + ' g' : fmt(Math.round(v * 100) / 100) + ' ' + esc(it.use)); }
 /* what to check: only what the numbers say, most serious first. Food short in the fridge (missing when every day has its daily count), then the portions
@@ -2148,6 +2171,9 @@ function accGaps(a) {
   if (bad.length) out.push(plural(bad.length, 'day', 'days') + ' not complete (' + bad.map(function (x) { return WD[eatWeekday(x.date)]; }).join(', ') + ')');
   if (!a.plan) out.push('menu of the week');
   if (!a.fridge) out.push(a.ended ? 'fridge count' : 'fridge count (not yet this week)');
+  /* beta 1.50: food not in the fridge that fits in the days without the food taken out, and notes that maybe came after the count */
+  if ((a.maybe || []).length) { var dbm = view(); out.push(a.maybe.map(function (m) { var it = eatItem(dbm, m.id); return qtyUnit(m.n, it.unit) + (it.unit.toLowerCase().indexOf(it.name.toLowerCase().slice(0, 4)) === 0 ? '' : ' of ' + it.name.toLowerCase()); }).join(', ') + ' not in the fridge: about ' + plural(a.maybe.reduce(function (x, m) { return x + m.portions; }, 0), 'portion', 'portions') + ', they fit in ' + a.noFood.map(function (d) { return WD[eatWeekday(d)]; }).join(', ') + ', where the food taken out is not written'); }
+  if ((a.late || []).length) { var dbl = view(); out.push(a.late.map(function (m) { return 'note ' + m.no + ' (' + qtyUnit(m.n, eatItem(dbl, m.id).unit) + ' of ' + eatItem(dbl, m.id).name.toLowerCase() + ', ' + WD[eatWeekday(m.date)] + ')'; }).join(', ') + ': maybe arrived after the fridge count'); }
   return out;
 }
 /* a tile with a text figure (a percentage, or – when there is nothing to compare): no counting animation */
@@ -2220,6 +2246,7 @@ SCREENS.overview = function () {
   });
   out += h2('Canteens this week') + (wide ? card(table([['Canteen'], ['Verdict'], ['Days (Mon to Sun)'], ['Portions a day', 1], ['Not accounted', 1], ['Menu of the week'], ['Fridge']], rows, null, { go: go })) : cards) +
     helpFold(small('<i class="dg dg--done"></i> complete · <i class="dg dg--part"></i> part written · <i class="dg dg--none"></i> nothing written · <i class="dg dg--absent"></i> nobody there or not counted. Portions a day: the average of the days counted (counted + dinner and other places of the menu of the week), and against the menu of the week on the same days. ' + UNACC_TXT + ' In colour only above the margin: food short in the fridge over 10% of what passed through the store (20% when counted "about"), portions not accounted over 5% of the portions cooked.'), 'What the signs and numbers mean');
+  out += fold('general', 'All the weeks together', 'meals a day, leftovers, food traced', generalCard(db, cs, t));
   var shortN = accs.filter(function (a) { return a.fridge && a.missing.length; }).length, frNot = accs.filter(function (a) { return !a.fridge; }).length;
   out += fold('fridge', 'Fridge count', shortN ? tag('warn', plural(shortN, 'canteen', 'canteens') + ' short') : (frNot ? plural(frNot, 'canteen', 'canteens') + ' not counted' : tag('ok', 'Counted')), fridgeCard(db, cs, mon, t, wide));
   /* what to check: the findings; then, in grey, what is not written yet */
@@ -2329,7 +2356,7 @@ function enter(scr) {
     /* the count already saved this week, else Monday (start) or today, Sunday at most (end) */
     var sun = eatAddDays(S.week, 6), t = todayStr();
     e = eatWeekCount(db, c, S.week, scr);
-    S.f = { kind: scr, date: e ? e.date : (scr === 'startweek' ? S.week : sameDay(db, c, S.week, sun < t ? sun : t)), q: e ? JSON.parse(JSON.stringify(e.data.q)) : {}, nc: e ? JSON.parse(JSON.stringify(e.data.nc || {})) : {} };
+    S.f = { kind: scr, date: e ? e.date : (scr === 'startweek' ? S.week : sameDay(db, c, S.week, sun < t ? sun : t)), q: e ? JSON.parse(JSON.stringify(e.data.q)) : {}, nc: e ? JSON.parse(JSON.stringify(e.data.nc || {})) : {} }; if (e && e.data.when) S.f.when = e.data.when;
     S.f.cu = {}; S.f.ab = e && e.data.ab ? JSON.parse(JSON.stringify(e.data.ab)) : {};
     db.items.forEach(function (it) { var a = e && e.data.alt ? e.data.alt[it.id] : null; if (a) { S.f.q[it.id] = a.w || 0; S.f.q['x_' + it.id] = a.n; if (a.k) S.f['bk_' + it.id] = a.k; } if (!S.f['bk_' + it.id] && countAlt(it) && countAlt(it).ask) { var lk = lastBagKg(db, c, it.id); if (lk) S.f['bk_' + it.id] = lk; } });
   }
@@ -3097,6 +3124,7 @@ A.noteOffDo = function () {
   if (old) queueNote(old.centre, old.date, { no: old.data.no, q: old.data.q, days: old.data.days, remark: old.data.remark, recv: old.data.recv, off: true });
   var no = S.f.orig; if (S.sess.mode === 'delivery') { S.dv = { step: 'start' }; go('deliver'); } else go('deliveries'); S.good = 'Note ' + no + ' removed.'; render();
 };
+A.countWhen = function (el) { S.f.when = el.getAttribute('data-w'); S.keepScroll = true; render(); };
 A.saveCount = function () {
   var db = view(), f = S.f, miss = db.items.filter(function (it) { return it.stock && !f.nc[it.id] && eatNum(f.q[it.id]) == null && !eatNum(f.q['x_' + it.id]); }).map(function (it) { return it.name; });
   if (miss.length) { S.notice = 'Write a number or tap Not counted: ' + miss.join(', ') + '.'; return render(); }
@@ -3112,6 +3140,7 @@ A.saveCount = function () {
   if (bad.length) { S.notice = 'Write about how many kg one bag holds: ' + bad.join(', ') + '.'; return render(); }
   for (var kx in d.q) if (kx.indexOf('x_') === 0) delete d.q[kx];
   if (anyAb) d.ab = ab; if (anyAlt) d.alt = alt;
+  if (f.kind === 'endweek') { if (!f.when) { S.notice = 'Say when you counted: in the morning or in the evening.'; return render(); } d.when = f.when; }
   saveEntry(f.kind, '', d, f.date); S.notice = ''; go('week');
   S.good = (f.kind === 'startweek' ? 'Start of the week' : 'Stock in the fridge') + ' saved, ' + dayName(f.date) + '.'; render();
 };
@@ -3444,7 +3473,30 @@ function exportXlsx() {
         plans.rows.push([e.date, dt, WD[eatWeekday(dt)], c, d.food || '', '', '', it.name, d.q[k], it.unit, tk == null ? (b ? 'Not counted' : '') : tk, e.byName || '']); }
     }
   });
-  saveFile('CYP-EAT_' + todayStr() + '.xlsx', makeXlsx([people, pday, day].concat(food.rows.length ? [food] : []).concat([rec]).concat(plans.rows.length ? [plans] : []).concat([end, chk, stock, com])));
+  /* beta 1.50 (Mauro, 8/12: "esportare un excel con un data analysis sheet"): one row per canteen and measure, all the weeks together (eatOverall) */
+  var ana = { name: 'Analysis', head: ['Canteen', 'Measure', 'Value', 'Unit', 'Detail'], rows: [] }, WDL = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  canteens(db).forEach(function (c) {
+    var o = eatOverall(db, c.id, todayStr()), m = o.meals, nm = shown(c.name), r1 = function (x) { return Math.round(x * 10) / 10; };
+    if (m.n) {
+      ana.rows.push([nm, 'Meals a day, mean', r1(m.mean), 'portions', m.n + ' counted days, from ' + o.first]);
+      ana.rows.push([nm, 'Meals a day, spread (SD)', r1(m.sd), 'portions', '']);
+      ana.rows.push([nm, 'Meals a day, lowest', m.min, 'portions', m.minDay]);
+      ana.rows.push([nm, 'Meals a day, highest', m.max, 'portions', m.maxDay]);
+      m.wd.forEach(function (x, i) { if (x) ana.rows.push([nm, 'Meals on ' + WDL[i] + ', mean', r1(x.mean), 'portions', x.n + ' days']); });
+    }
+    if (o.left.days) {
+      ana.rows.push([nm, 'Portions cooked', o.left.cooked, 'portions', o.left.days + ' days with cooked, eaten and left']);
+      ana.rows.push([nm, 'Left at the end of the day', Math.round(1000 * o.left.left / o.left.cooked) / 10, '% of cooked', o.left.left + ' portions']);
+      ana.rows.push([nm, 'Not accounted', Math.round(1000 * o.left.unacc / o.left.cooked) / 10, '% of cooked', o.left.unacc + ' portions']);
+    }
+    db.items.forEach(function (it) {
+      var ps = eatPortionStats(db, c.id, it.id, todayStr()); if (ps && ps.n) ana.rows.push([nm, it.name + ' a portion', Math.round(ps.mean * 1000) / 1000, it.use, ps.n + ' days, spread ' + Math.round(ps.sd * 1000) / 1000]);
+      var f = o.food[it.id]; if (!o.store || !f || !f.total || f.pct == null) return;
+      ana.rows.push([nm, it.name + ' traced', f.pct, '%', 'start ' + f.start + ' + delivered ' + f.inn + ' = ' + Math.round(f.total * 100) / 100 + ' ' + it.unit + '; taken out ' + f.used + ', left ' + f.end + ' (' + o.store.startDate + ' to ' + o.store.endDate + ')']);
+      if (f.maybe) ana.rows.push([nm, it.name + ' maybe on days not written', Math.round(100 * f.maybe / f.total), '%', f.maybe + ' ' + it.unit + ' on ' + o.store.noFood.join(', ')]);
+    });
+  });
+  saveFile('CYP-EAT_' + todayStr() + '.xlsx', makeXlsx([ana, people, pday, day].concat(food.rows.length ? [food] : []).concat([rec]).concat(plans.rows.length ? [plans] : []).concat([end, chk, stock, com])));
 }
 
 /* ===================== events ===================== */
