@@ -1,6 +1,6 @@
 /* CYP EAT: the rules. The same text runs in the Google script (shared database), in the app (to show a change at once)
    and in the tests. Plain ES5 so it runs everywhere. */
-var EAT_VERSION = 'beta 1.54';
+var EAT_VERSION = 'beta 1.55';
 var EAT_MEALS = ['Breakfast', 'Lunch', 'Dinner'];
 /* the meals a centre can have now (20/11: breakfast is left out for now; old breakfast counts are still read) */
 var EAT_MEALS_ON = ['Lunch', 'Dinner'];
@@ -445,6 +445,19 @@ function eatUsesOfDay(db, centre, date) {
    "missing" only when every day of the week has its daily count: food cooked on a day without a count shows as short too. Days not written,
    no menu of the week, fridge not counted are gaps, not findings: verdict part (not complete) or none (nothing written), in grey. */
 var EAT_TOL = { store: 0.1, about: 0.2, portions: 0.05 };
+/* beta 1.55 (Mauro, 9/12: "quando calcoli le medie è importante allinearsi con il calendario zambiano degli school term"): the school holidays.
+   In the holidays the special school and Nkwazi community school close (Nkwazi centre and Luigi stay open), some children of Minsundu go home,
+   only a few of Mary Christine come: the meals a day of the holidays are kept apart from those of the term.
+   2026-12: the centres closed in early December and open again on Mon 11 Jan 2027 (Mauro; the start day is to be confirmed).
+   2027: Ministry of Education calendar 2026-2030: term 1 Mon 11 Jan - Fri 9 Apr, term 3 opens Mon 6 Sep, 30 days of holiday each time;
+   the end of the holidays of April (term 2 opening) and the December closing are worked out from the 30 days: to be confirmed */
+var EAT_HOLIDAYS = [
+  { from: '2026-12-05', to: '2027-01-10', name: 'Christmas holidays' },
+  { from: '2027-04-10', to: '2027-05-09', name: 'April holidays' },
+  { from: '2027-08-07', to: '2027-09-05', name: 'August holidays' },
+  { from: '2027-12-18', to: '2028-01-09', name: 'Christmas holidays' }
+];
+function eatHoliday(d) { for (var i = 0; i < EAT_HOLIDAYS.length; i++) if (d >= EAT_HOLIDAYS[i].from && d <= EAT_HOLIDAYS[i].to) return EAT_HOLIDAYS[i]; return null; }
 /* beta 1.50 (Mauro, 8/12: "2 polli a Nkwazi", "cerchiamo di creare un modello con tutte le conoscenze statistiche"): a fridge difference is a
    finding only beyond what the measures can miss without a scale. Errors taken: each count ± half a unit or 5% (± one unit or 20% when "about"), the food taken
    out ± 5%, the delivery notes ± 2%; the difference counts when it is above 1.96 times their combined error (95%). Nkwazi 4/12: 2.19 chickens on
@@ -560,7 +573,7 @@ function eatAccount(db, centre, monday, today) {
    food: from the first fridge count to the last: in = start + delivered, traced = taken out + counted at the end, maybe = could be the days
    without the food written (as in eatAccount), and the rest not traced. */
 function eatOverall(db, centre, today) {
-  var out = { first: '', last: '', meals: { n: 0, mean: null, sd: null, min: null, max: null, minDay: '', maxDay: '', wd: [] }, left: { days: 0, cooked: 0, left: 0, unacc: 0 }, food: {}, store: null };
+  var out = { first: '', last: '', meals: { n: 0, mean: null, sd: null, min: null, max: null, minDay: '', maxDay: '', wd: [], hol: { n: 0, mean: null } }, left: { days: 0, cooked: 0, left: 0, unacc: 0, list: [] }, food: {}, store: null };
   var days = [], i, e, d;
   for (i = 0; i < db.entries.length; i++) { e = db.entries[i]; if (!e.del && e.centre === centre && (!out.first || e.date < out.first)) out.first = e.date; }
   if (!out.first) return out;
@@ -568,8 +581,10 @@ function eatOverall(db, centre, today) {
   for (d = out.first; d <= today; d = eatAddDays(d, 1)) {
     if (!eatCountedDay(db, centre, d).counted) continue;
     var u = eatDayUse(db, centre, d); if (u.base == null || u.skipped || !(u.base > 0)) continue;
+    var na = eatUnacc(u); if (na != null) { out.left.days++; out.left.cooked += u.cookedP; out.left.left += u.leftPortions; out.left.unacc += na; if (na) out.left.list.push({ d: d, n: na, cooked: u.cookedP }); }
+    /* beta 1.55: a day of the school holidays counts apart */
+    if (eatHoliday(d)) { out.meals.hol.n++; out.meals.hol.mean = ((out.meals.hol.mean || 0) * (out.meals.hol.n - 1) + u.base) / out.meals.hol.n; continue; }
     days.push({ d: d, n: u.base }); wd[eatWeekday(d)].push(u.base);
-    var na = eatUnacc(u); if (na != null) { out.left.days++; out.left.cooked += u.cookedP; out.left.left += u.leftPortions; out.left.unacc += na; }
   }
   var m = out.meals; m.n = days.length;
   if (m.n) {
@@ -1418,4 +1433,4 @@ function eatHandle(req, store) {
   for (i = 0; i < db.comments.length; i++) if (db.comments[i].rev > since && (mode === 'admin')) out.comments.push(db.comments[i]);
   return out;
 }
-if (typeof module !== 'undefined') module.exports = { eatNotePrompt: eatNotePrompt, eatNoteFacts: eatNoteFacts, eatNoteNow: eatNoteNow, eatValid: eatValid, eatFixedDay: eatFixedDay, eatCountedDay: eatCountedDay, eatUnacc: eatUnacc, eatUsage: eatUsage, EAT_ALT: EAT_ALT, EAT_OTHER: EAT_OTHER, eatDinLeft: eatDinLeft, eatPortionSize: eatPortionSize, eatPlanRead: eatPlanRead, eatPlanDay: eatPlanDay, eatPlanCheck: eatPlanCheck, eatPlanOthers: eatPlanOthers, eatNewDb: eatNewDb, eatApply: eatApply, eatHandle: eatHandle, eatMealUse: eatMealUse, eatNote: eatNote, eatOverall: eatOverall, eatSummary: eatSummary, eatShortTol: eatShortTol, eatPortionStats: eatPortionStats, eatPortionsDay: eatPortionsDay, eatCountAtStart: eatCountAtStart, eatNoteNoGuess: eatNoteNoGuess, eatPlacesIn: eatPlacesIn, eatPartGuess: eatPartGuess, eatReaderStats: eatReaderStats, eatReaderExamples: eatReaderExamples, eatReaderWrong: eatReaderWrong, eatNoteUsual: eatNoteUsual, eatNoteOdd: eatNoteOdd, eatReaderLessons: eatReaderLessons, eatReaderKnow: eatReaderKnow, eatGuessMeals: eatGuessMeals, eatNoteNear: eatNoteNear, eatNoteDate: eatNoteDate, eatNotes: eatNotes, eatNoteGaps: eatNoteGaps, eatNoteNo: eatNoteNo, eatUpgrade: eatUpgrade, eatConv: eatConv, eatStock: eatStock, eatWeekCheck: eatWeekCheck, eatFixed: eatFixed, EAT_MEALS_ON: EAT_MEALS_ON, EAT_PACKS: EAT_PACKS, eatPlaceMatch: eatPlaceMatch, eatNoteQ: eatNoteQ, eatNoteHas: eatNoteHas, eatPlates: eatPlates, eatCanteens: eatCanteens, eatPlaces: eatPlaces, eatDayUse: eatDayUse, eatDayMenu: eatDayMenu, eatDayRows: eatDayRows, eatUsesOfDay: eatUsesOfDay, eatNum: eatNum, eatLeft: eatLeft, eatWeekCount: eatWeekCount, eatNoteUntil: eatNoteUntil, eatPerPlate: eatPerPlate, eatBaseOf: eatBaseOf, eatAccount: eatAccount, eatShortBig: eatShortBig, eatUnaccBig: eatUnaccBig, EAT_TOL: EAT_TOL, eatRows: eatRows, eatMenuOf: eatMenuOf, eatGet: eatGet, eatKey: eatKey, eatMonday: eatMonday, eatAddDays: eatAddDays, eatToday: eatToday, eatWeekday: eatWeekday, EAT_VERSION: EAT_VERSION };
+if (typeof module !== 'undefined') module.exports = { eatNotePrompt: eatNotePrompt, eatNoteFacts: eatNoteFacts, eatNoteNow: eatNoteNow, eatValid: eatValid, eatFixedDay: eatFixedDay, eatCountedDay: eatCountedDay, eatUnacc: eatUnacc, eatUsage: eatUsage, EAT_ALT: EAT_ALT, EAT_OTHER: EAT_OTHER, eatDinLeft: eatDinLeft, eatPortionSize: eatPortionSize, eatPlanRead: eatPlanRead, eatPlanDay: eatPlanDay, eatPlanCheck: eatPlanCheck, eatPlanOthers: eatPlanOthers, eatNewDb: eatNewDb, eatApply: eatApply, eatHandle: eatHandle, eatMealUse: eatMealUse, eatNote: eatNote, eatOverall: eatOverall, eatSummary: eatSummary, eatHoliday: eatHoliday, EAT_HOLIDAYS: EAT_HOLIDAYS, eatShortTol: eatShortTol, eatPortionStats: eatPortionStats, eatPortionsDay: eatPortionsDay, eatCountAtStart: eatCountAtStart, eatNoteNoGuess: eatNoteNoGuess, eatPlacesIn: eatPlacesIn, eatPartGuess: eatPartGuess, eatReaderStats: eatReaderStats, eatReaderExamples: eatReaderExamples, eatReaderWrong: eatReaderWrong, eatNoteUsual: eatNoteUsual, eatNoteOdd: eatNoteOdd, eatReaderLessons: eatReaderLessons, eatReaderKnow: eatReaderKnow, eatGuessMeals: eatGuessMeals, eatNoteNear: eatNoteNear, eatNoteDate: eatNoteDate, eatNotes: eatNotes, eatNoteGaps: eatNoteGaps, eatNoteNo: eatNoteNo, eatUpgrade: eatUpgrade, eatConv: eatConv, eatStock: eatStock, eatWeekCheck: eatWeekCheck, eatFixed: eatFixed, EAT_MEALS_ON: EAT_MEALS_ON, EAT_PACKS: EAT_PACKS, eatPlaceMatch: eatPlaceMatch, eatNoteQ: eatNoteQ, eatNoteHas: eatNoteHas, eatPlates: eatPlates, eatCanteens: eatCanteens, eatPlaces: eatPlaces, eatDayUse: eatDayUse, eatDayMenu: eatDayMenu, eatDayRows: eatDayRows, eatUsesOfDay: eatUsesOfDay, eatNum: eatNum, eatLeft: eatLeft, eatWeekCount: eatWeekCount, eatNoteUntil: eatNoteUntil, eatPerPlate: eatPerPlate, eatBaseOf: eatBaseOf, eatAccount: eatAccount, eatShortBig: eatShortBig, eatUnaccBig: eatUnaccBig, EAT_TOL: EAT_TOL, eatRows: eatRows, eatMenuOf: eatMenuOf, eatGet: eatGet, eatKey: eatKey, eatMonday: eatMonday, eatAddDays: eatAddDays, eatToday: eatToday, eatWeekday: eatWeekday, EAT_VERSION: EAT_VERSION };
