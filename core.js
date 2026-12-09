@@ -1,6 +1,6 @@
 /* CYP EAT: the rules. The same text runs in the Google script (shared database), in the app (to show a change at once)
    and in the tests. Plain ES5 so it runs everywhere. */
-var EAT_VERSION = 'beta 1.53';
+var EAT_VERSION = 'beta 1.54';
 var EAT_MEALS = ['Breakfast', 'Lunch', 'Dinner'];
 /* the meals a centre can have now (20/11: breakfast is left out for now; old breakfast counts are still read) */
 var EAT_MEALS_ON = ['Lunch', 'Dinner'];
@@ -484,7 +484,7 @@ function eatPortionsDay(db, centre, d) {
 function eatUnaccBig(unacc, cooked) { return !!unacc && Math.abs(unacc) > EAT_TOL.portions * (cooked || 0); }
 function eatAccount(db, centre, monday, today) {
   var cen = eatCentre(db, centre), meals = cen ? cen.meals : [], left = eatLeft(db, centre), sun = eatAddDays(monday, 6);
-  var out = { centre: centre, days: [], plan: !!eatGet(db, 'plan', centre, monday, ''), past: 0, done: 0, part: 0, none: 0, skip: 0, absent: 0,
+  var out = { centre: centre, days: [], plan: !!eatGet(db, 'plan', centre, monday, ''), past: 0, done: 0, part: 0, none: 0, skip: 0, absent: 0, off: 0,
     eaten: 0, eatenDays: 0, planP: 0, cooked: 0, cookedPlan: 0, cookedDays: 0, cookedOff: [], leftP: 0, unacc: 0, unaccDays: 0, food: {}, missing: [], notes: 0, fridge: '', fridgeAbout: false, ended: sun < today };
   function fo(id) { return out.food[id] || (out.food[id] = { inn: 0, plan: 0, planDays: 0, out: 0, outDays: 0, use: 0, base: 0, expected: null, counted: undefined, diff: null, about: false }); }
   for (var i = 0; i < 7; i++) {
@@ -498,7 +498,11 @@ function eatAccount(db, centre, monday, today) {
     else if (dm && b && counted && (a || !left)) x.st = 'done';
     else if (d === today) x.st = 'today';
     else x.st = any ? 'part' : 'none';
-    if (d < today || x.st === 'done') { out.past++; out[x.st === 'today' ? 'part' : x.st]++; }
+    /* beta 1.54 (Mauro, 9/12: "structurally the food count won't be done on saturdays and sundays. this does not have to be checked"):
+       a Saturday or Sunday with nothing written is off, not a gap; a weekend day with something written is checked as any day */
+    if (x.st === 'none' && (eatWeekday(d) === 6 || eatWeekday(d) === 0)) x.st = 'off';
+    if (x.st === 'off') out.off++;
+    else if (d < today || x.st === 'done') { out.past++; out[x.st === 'today' ? 'part' : x.st]++; }
     if (k.day) { x.plan = k.portions.plan; }
     if (u.base != null && counted) { x.eaten = u.base; out.eaten += u.base; out.eatenDays++; if (x.plan) out.planP += x.plan; }
     if (u.cookedP != null) { x.cooked = u.cookedP; x.why = u.cookedWhy || ''; out.cooked += u.cookedP; out.cookedDays++; if (x.plan) { out.cookedPlan += x.plan; if (x.plan !== u.cookedP) out.cookedOff.push({ date: d, cooked: u.cookedP, plan: x.plan, why: x.why }); } }
@@ -508,7 +512,7 @@ function eatAccount(db, centre, monday, today) {
     if (u.closed && u.base) for (var id in u.used) { if (u.used[id] == null) continue; var y = fo(id); y.use += u.used[id]; y.base += eatBaseOf(u, id); }
   }
   var ns = eatNotes(db, monday, sun); for (var n = 0; n < ns.length; n++) { if (!eatNoteHas(ns[n], centre)) continue; out.notes++; var q = eatNoteQ(ns[n], centre); for (var qid in q) if (q[qid] != null && eatItem(db, qid)) fo(qid).inn += q[qid]; }
-  var w = eatWeekCheck(db, centre, monday, today); out.fridge = w.endDate; out.storeStart = w.startDate; out.storeDays = w.days; out.storeDaysFood = w.daysFood; out.sure = w.daysFood >= w.days; out.small = 0;
+  var w = eatWeekCheck(db, centre, monday, today); out.fridge = w.endDate; out.storeStart = w.startDate; out.storeDays = w.days; out.storeDaysFood = w.daysFood; out.sure = !(w.noFood || []).some(function (d) { var k = eatWeekday(d); return k !== 6 && k !== 0; });   /* beta 1.54: a weekend day without the food taken out leaves the count sure (the weekend is estimated, beta 1.50) */ out.small = 0;
   /* beta 1.50 (Mauro, 8/12: "il food missing non tiene conto di un utilizzo nel weekend"): the days of the period without the food taken out
      (weekend, a day not written) can hold portions: about the mean of the counted days. A food short is "maybe used on the days not written" when
      the portions it makes (shortfall ÷ food a portion) fit in those days, one main food for all their portions and a second for up to a quarter;

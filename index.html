@@ -270,6 +270,13 @@ button, a, label, select, input, textarea, [data-a] { touch-action: manipulation
   body.has-cmdock #app { margin-right: 400px; }
   .cmdock .cyp-sheet__body textarea { min-height: 220px; }
 }
+.dg--off { background: transparent; border: 1px dashed var(--line-strong); color: var(--ink-muted); line-height: 20px; opacity: 0.7; }
+/* beta 1.54: comment on a part of the page (as CYP EDU): the bar at the top, the part under the pointer outlined */
+#cmbar { position: fixed; left: 0; right: 0; top: 0; z-index: 31; display: flex; align-items: center; justify-content: center; gap: var(--space-3); flex-wrap: wrap; background: var(--danger); color: #fff; padding: var(--space-2) var(--space-3); font-weight: 700; }
+#cmbar .cyp-btn { min-height: 48px; background: #fff; color: var(--danger); border-color: #fff; }
+body.cmpick { cursor: crosshair; }
+body.cmpick main *:hover, body.cmpick nav *:hover { outline: 2px solid var(--danger); outline-offset: 1px; }
+.cmon { margin: 0; padding: var(--space-2) var(--space-3); background: var(--surface-soft); border-left: 3px solid var(--line-strong); border-radius: 4px; overflow-wrap: anywhere; }
 </style>
 </head>
 <body>
@@ -2067,7 +2074,8 @@ SCREENS.settings = function () {
    On a phone it stays the window over the page */
 function cmDock() { return S.modal === commentModal && WIDE.matches; }
 function commentModal() {
-  return (WIDE.matches ? function (h) { return h.replace('class="cyp-sheet-layer" role="dialog" aria-modal="true"', 'class="cyp-sheet-layer cmdock" role="dialog" aria-modal="false"'); } : function (h) { return h; })(sheet('cmt', 'Comment', (WIDE.matches ? small('The page stays open next to this panel: scroll it or open another page. The comment is saved with the page you see.') : '') + field('Your comment', 'ct', '<textarea id="ct" class="cyp-input" data-f="ct" data-focus>' + esc(S.f.ct || '') + '</textarea>') +
+  return (WIDE.matches ? function (h) { return h.replace('class="cyp-sheet-layer" role="dialog" aria-modal="true"', 'class="cyp-sheet-layer cmdock" role="dialog" aria-modal="false"'); } : function (h) { return h; })(sheet('cmt', 'Comment', (S.f.con ? '<p class="small muted">On the screen:</p><p class="cmon" data-cmon>' + esc(S.f.con) + '</p>' : '') +
+    (WIDE.matches ? small('The page stays open next to this panel. To comment on another part, tap the comment button at the top again.') : '') + field('Your comment', 'ct', '<textarea id="ct" class="cyp-input" data-f="ct" data-focus>' + esc(S.f.ct || '') + '</textarea>') +
     (S.sess && S.sess.mode === 'admin' ? field('Your name', 'cn', '<input id="cn" class="cyp-input" data-f="cn" value="' + esc(S.f.cn || KV.get('cname', '')) + '">') : ''),
     btn('Save the comment', 'data-a="commentSave"', 'primary block')));
 }
@@ -2081,7 +2089,7 @@ function pinModal() {
 /* beta 1.11 (Mauro, 26/11: "overview è orribile ... dovrebbe essere già tutto visibile"; "deve rispondere a quello che l'overview vuole vedere: se le mense
    stanno facendo un buon lavoro, come sta andando la gestione, se il cibo sparisce, quanto"). One page, no cover and no chapters: the canteens with a verdict,
    what to check, the food of the week (delivered, plan, taken out, a portion, the fridge), the portions, the last four weeks. A canteen opens its days. */
-var DAYST = { done: ['Done', 'Menu, quantities, portions and leftovers written'], part: ['Part', 'Something not written'], none: ['Nothing', 'Nothing written'], skip: ['Not counted', 'Marked as not counted'], absent: ['Nobody there', 'Nobody of the team at the centre'], today: ['Today', 'Today, not finished yet'], future: ['', 'Still to come'] };
+var DAYST = { done: ['Done', 'Menu, quantities, portions and leftovers written'], part: ['Part', 'Something not written'], none: ['Nothing', 'Nothing written'], skip: ['Not counted', 'Marked as not counted'], absent: ['Nobody there', 'Nobody of the team at the centre'], today: ['Today', 'Today, not finished yet'], future: ['', 'Still to come'], off: ['Weekend', 'No count on Saturday and Sunday'] };
 /* beta 1.29 (Mauro, 1/12: "cliccare sul giorno (T) e si aprono le statistiche del giorno"): a day that has come opens that day of the canteen */
 function dayDots(a, c) {
   return '<span class="dgrid">' + a.days.map(function (x) {
@@ -2246,7 +2254,7 @@ function accChecks(db, cs, accs) {
   var out = [];
   cs.forEach(function (c, i) {
     var a = accs[i], nm = esc(shown(c.name));
-    a.missing.forEach(function (m) { var it = eatItem(db, m.id); out.push([a.sure ? 0 : 1, c, nm + ': ' + esc(qtyUnit(m.n, m.unit)) + (m.unit.toLowerCase().indexOf(it.name.toLowerCase().slice(0, 4)) === 0 ? '' : ' of ' + esc(it.name.toLowerCase())) + (a.sure ? ' missing' : ' short') + ' in the fridge count of ' + dayName(a.fridge) + (m.portions ? ', about ' + plural(m.portions, 'portion', 'portions') : '') + (m.about ? ' (counted "about")' : '') + '.' + (a.sure ? '' : ' Daily food counted on ' + a.storeDaysFood + ' of ' + plural(a.storeDays, 'day', 'days') + ': food cooked on the other days is part of it.')]); });
+    a.missing.forEach(function (m) { var it = eatItem(db, m.id); out.push([a.sure ? 0 : 1, c, nm + ': ' + esc(qtyUnit(m.n, m.unit)) + (m.unit.toLowerCase().indexOf(it.name.toLowerCase().slice(0, 4)) === 0 ? '' : ' of ' + esc(it.name.toLowerCase())) + ' missing in the weekly stock count of ' + dayName(a.fridge) + (m.portions ? ', about ' + plural(m.portions, 'portion', 'portions') : '') + (m.about ? ' (counted "about")' : '') + '.' + (a.sure ? '' : ' The food taken out is not written on ' + a.noFood.filter(function (d) { var k = eatWeekday(d); return k !== 6 && k !== 0; }).map(dayName).join(', ') + '.')]); });
     if (a.unaccBig && a.unacc > 0) out.push([1, c, nm + ': ' + plural(a.unacc, 'portion', 'portions') + ' cooked and not accounted for (not eaten, not left) on ' + plural(a.unaccDays, 'day', 'days') + '.']);
     if (a.unaccBig && a.unacc < 0) out.push([1, c, nm + ': ' + plural(-a.unacc, 'portion', 'portions') + ' more eaten and left than cooked: the portions cooked or counted are not right.']);
   });
@@ -2332,7 +2340,7 @@ SCREENS.overview = function () {
       '<dl class="cyp-kv"><div><dt>Portions a day</dt><dd>' + por + '</dd></div><div><dt>Not accounted</dt><dd>' + una + '</dd></div><div><dt>Fridge</dt><dd>' + fr + '</dd></div></dl></a>';
   });
   out += h2('Canteens this week') + (wide ? card(table([['Canteen'], ['Verdict'], ['Days (Mon to Sun)'], ['Portions a day', 1], ['Not accounted', 1], ['Menu of the week'], ['Fridge']], rows, null, { go: go })) : cards) +
-    helpFold(small('<i class="dg dg--done"></i> complete · <i class="dg dg--part"></i> part written · <i class="dg dg--none"></i> nothing written · <i class="dg dg--absent"></i> nobody there or not counted. Portions a day: the average of the days counted (counted + dinner and other places of the menu of the week), and against the menu of the week on the same days. ' + UNACC_TXT + ' In colour only above the margin: food short in the fridge over 10% of what passed through the store (20% when counted "about"), portions not accounted over 5% of the portions cooked.'), 'What the signs and numbers mean');
+    helpFold(small('<i class="dg dg--done"></i> complete · <i class="dg dg--part"></i> part written · <i class="dg dg--none"></i> nothing written · <i class="dg dg--absent"></i> nobody there or not counted · <i class="dg dg--off"></i> Saturday or Sunday, no count. Portions a day: the average of the days counted (counted + dinner and other places of the menu of the week), and against the menu of the week on the same days. ' + UNACC_TXT + ' In colour only above the margin: food short in the fridge over 10% of what passed through the store (20% when counted "about"), portions not accounted over 5% of the portions cooked.'), 'What the signs and numbers mean');
   out += fold('general', 'All the weeks together', 'meals a day, leftovers, food traced', generalCard(db, cs, t));
   var shortN = accs.filter(function (a) { return a.fridge && a.missing.length; }).length, frNot = accs.filter(function (a) { return !a.fridge; }).length;
   out += fold('fridge', 'Fridge count', shortN ? tag('warn', plural(shortN, 'canteen', 'canteens') + ' short') : (frNot ? plural(frNot, 'canteen', 'canteens') + ' not counted' : tag('ok', 'Counted')), fridgeCard(db, cs, mon, t, wide));
@@ -3293,14 +3301,18 @@ function homeTodo(db, cs, t) {
   cs.forEach(function (c) {
     weeks.forEach(function (w) {
       var a = eatAccount(db, c.id, w, t), at = 'data-a="ovFridge" data-id="' + c.id + '" data-w="' + w + '"', wk = 'Week of ' + hmWeek(w) + ': ';
+      /* beta 1.54 (Mauro, 9/12): "1.5 kg of fish missing in the weekly stock count of ..."; Saturday and Sunday are never counted, so they are not
+         asked for: only a weekday with nothing written is (the weekend is estimated, beta 1.50) */
+      var wd = (a.noFood || []).filter(function (d) { var k = eatWeekday(d); return k !== 6 && k !== 0; }), wdTxt = wd.map(hmDay).join(' and ');
       a.missing.forEach(function (m) {
-        out.push(a.sure ? [0, c, tag('danger', 'Food missing'), wk + esc(hmFood(db, m.id, m.n)) + ' not in the fridge count of ' + hmDay(a.fridge) + (m.portions ? ', about ' + plural(m.portions, 'portion', 'portions') : '') + '.', 'Ask the head cook where it went.', at]
-          : [1, c, tag('warn', 'To check'), wk + esc(hmFood(db, m.id, m.n)) + ' short in the fridge count of ' + hmDay(a.fridge) + '. Food taken out is written on ' + a.storeDaysFood + ' of ' + plural(a.storeDays, 'day', 'days') + '.', 'Ask them to write the food of the other days.', at]);
+        var what = esc(hmFood(db, m.id, m.n)) + ' missing in the weekly stock count of ' + hmDay(a.fridge) + (m.portions ? ', about ' + plural(m.portions, 'portion', 'portions') : '') + '.';
+        out.push(a.sure ? [0, c, tag('danger', 'Food missing'), what, 'Ask the head cook where it went.', at]
+          : [1, c, tag('warn', 'To check'), what + ' The food taken out is not written on ' + wdTxt + '.', 'Ask them to write the food of ' + (wd.length > 1 ? 'those days' : 'that day') + '.', at]);
       });
       if (a.unaccBig && a.unacc > 0) out.push([1, c, tag('warn', 'To check'), wk + plural(a.unacc, 'portion', 'portions') + ' cooked and not eaten, not left.', 'Ask where these portions went.', at]);
       if (a.unaccBig && a.unacc < 0) out.push([1, c, tag('warn', 'To check'), wk + plural(-a.unacc, 'portion', 'portions') + ' more eaten and left than cooked.', 'Ask them to check the portions cooked.', at]);
-      if ((a.maybe || []).length) out.push([2, c, tag('', 'Not written'), wk + a.maybe.map(function (m) { return esc(hmFood(db, m.id, m.n)); }).join(', ') + ' left the store, enough for about ' + plural(a.maybe.reduce(function (x, m) { return x + m.portions; }, 0), 'portion', 'portions') + '. Nothing is written on ' + a.noFood.map(hmDay).join(' and ') + '.', 'Ask them to write the food and the portions of those days.', at]);
-      (a.late || []).forEach(function (m) { out.push([3, c, tag('', 'Note'), wk + 'note ' + m.no + ' (' + esc(hmFood(db, m.id, m.n)) + ', ' + hmDay(m.date) + ') may have come after the fridge count.', 'Check the date on the paper note.', at]); });
+      if ((a.maybe || []).length && wd.length && !a.missing.length) out.push([2, c, tag('', 'Not written'), 'Nothing is written on ' + wdTxt + ': the food taken out and the portions of ' + (wd.length > 1 ? 'those days are' : 'that day are') + ' not known.', 'Ask them to write the food and the portions of ' + (wd.length > 1 ? 'those days' : 'that day') + '.', at]);
+      (a.late || []).forEach(function (m) { out.push([3, c, tag('', 'Note'), wk + 'note ' + m.no + ' (' + esc(hmFood(db, m.id, m.n)) + ', ' + hmDay(m.date) + ') may have come after the weekly stock count.', 'Check the date on the paper note.', at]); });
     });
   });
   if (inboxCount()) out.push([1, null, tag('warn', 'Photos'), plural(inboxCount(), 'photo', 'photos') + ' of delivery notes to check.', 'Open them and save the notes.', 'data-a="go" data-to="deliveries"']);
@@ -3547,16 +3559,40 @@ A.copyComments = function () {
   else prompt('Copy the comments', text);
 };
 A.cdone = function (el) { var c = eatFind(view().comments, el.getAttribute('data-id')); queue({ kind: 'comment_done', cid: c.id, done: !c.done }); S.keepScroll = true; render(); };
-A.comment = function () { if (cmDock()) { var t = document.getElementById('ct'); if (t) t.focus(); return; } S.f.ct = ''; openModal(commentModal); };   /* beta 1.53: the panel already open keeps what is written */
+/* beta 1.54 (Mauro, 9/12: "i want to select the part i am commenting on like cyp edu"): the comment button starts the choice of the part:
+   a red bar at the top, then a tap on a word or a part of the page opens the comment with that text. "The whole page" skips the choice.
+   On a computer, with the panel open, the button chooses another part and keeps what is written */
+A.comment = function () { if (!cmDock()) S.f.ct = ''; cmPick(true); };
+function cmPick(on) {
+  S.cmPick = on; document.body.classList.toggle('cmpick', on); document.body.classList.toggle('cyp-commenting', on);
+  var bar = document.getElementById('cmbar');
+  if (on && !bar) { bar = document.createElement('div'); bar.id = 'cmbar'; bar.setAttribute('role', 'status'); bar.innerHTML = '<span>Tap the word or the part you want to comment.</span><button type="button" class="cyp-btn" data-cm="page">The whole page</button><button type="button" class="cyp-btn" data-cm="stop">Cancel</button>'; document.body.appendChild(bar); }
+  if (!on && bar) bar.remove();
+}
+function cmOpen(text) { cmPick(false); S.f.con = text; if (S.modal === commentModal) drawModal(); else openModal(commentModal); var t = document.getElementById('ct'); if (t) try { t.focus({ preventScroll: true }); } catch (e) {} }
+document.addEventListener('click', function (e) {
+  if (!S.cmPick) return;
+  var b = e.target.closest && e.target.closest('#cmbar button');
+  if (e.target.closest && e.target.closest('#cmbar') && !b) return;
+  if (e.target.closest && e.target.closest('#modal')) return;
+  e.preventDefault(); e.stopPropagation();
+  if (b) { if (b.getAttribute('data-cm') === 'stop') cmPick(false); else cmOpen(''); return; }
+  if (e.target.closest && e.target.closest('[data-a="comment"]')) { cmPick(false); return; }
+  var el = e.target, text = '';
+  for (var i = 0; i < 4 && el && el !== document.body; i++) { text = (el.innerText || el.value || el.placeholder || (el.getAttribute && (el.getAttribute('aria-label') || el.title)) || '').trim(); if (text) break; el = el.parentElement; }
+  cmOpen(text.replace(/\s+/g, ' ').slice(0, 160));
+}, true);
+document.addEventListener('keydown', function (e) { if (S.cmPick && e.key === 'Escape') cmPick(false); });
 A.moreBack = function () { backFromMore(''); };
-A.modalClose = function () { S.msg = ''; closeModal(); };
+A.modalClose = function () { S.msg = ''; S.f.con = ''; closeModal(); };
 A.commentSave = function () {
   var t = (S.f.ct || '').trim(); if (!t) return;
+  if (S.f.con) t = '[On the screen: "' + S.f.con + '"] ' + t;   /* beta 1.54: the part tapped goes with the comment (the database keeps the text only) */
   var who = S.sess.mode === 'admin' ? ((S.f.cn || KV.get('cname', '') || 'Overview').trim()) : S.sess.name;
   if (S.sess.mode === 'admin' && S.f.cn) KV.set('cname', S.f.cn);
   var scr = S.scr === 'more' ? (S.from || 'more') : S.scr;
   queue({ kind: 'comment', c: { text: t, screen: scr + (S.meal && scr === 'people' ? ' · ' + S.meal : ''), byName: who, centre: S.sess.centre || '', version: EAT_VERSION } });
-  closeModal(); if (S.scr === 'more') return backFromMore('Comment saved. Thank you.');
+  S.f.con = ''; closeModal(); if (S.scr === 'more') return backFromMore('Comment saved. Thank you.');
   S.good = 'Comment saved. Thank you.'; S.keepScroll = true; render();
 };
 A.export = function () { exportXlsx(); };
