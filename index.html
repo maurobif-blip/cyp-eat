@@ -262,6 +262,14 @@ button, a, label, select, input, textarea, [data-a] { touch-action: manipulation
 .hmmeter__a { background: var(--blue); border-radius: 4px 0 0 4px; }
 .hmmeter__b { background: repeating-linear-gradient(135deg, var(--blue-sky) 0 3px, #cfe8f5 3px 6px); }
 .hmkey i.hmmeter__a { border-radius: 2px; }
+/* beta 1.53: on a computer the comment is a panel on the right, the page stays usable beside it */
+@media (min-width: 900px) {
+  .cyp-sheet-layer.cmdock { left: auto; width: 400px; pointer-events: none; }
+  .cyp-sheet-layer.cmdock::before { display: none; }
+  .cyp-sheet-layer.cmdock .cyp-sheet { pointer-events: auto; width: 100%; height: 100%; max-height: none; border-radius: 0; box-shadow: -8px 0 24px rgba(20, 33, 61, 0.18); border-left: 1px solid var(--line); }
+  body.has-cmdock #app { margin-right: 400px; }
+  .cmdock .cyp-sheet__body textarea { min-height: 220px; }
+}
 </style>
 </head>
 <body>
@@ -739,7 +747,7 @@ function bgRender() {
   var ae = document.activeElement;
   /* beta 1.40 (Mauro, 2/12: "ogni tanto non mi prendeva il tocco" on the counting circle): a redraw while a finger is on the screen
      replaced the button under it, and the touch was lost (10 of 10 in the test). It waits until the finger is up */
-  if (S.modal || S.pressing || (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA'))) { S.waiting = true; return; }
+  if ((S.modal && !cmDock()) || S.pressing || (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA'))) { S.waiting = true; return; }
   /* beta 1.51: a redraw from behind (the photos, the data) keeps the focus on the same button (a part just opened, a canteen) */
   var sel = ae && ae.getAttribute && ae.getAttribute('data-a') ? '[data-a="' + ae.getAttribute('data-a') + '"]' + ['data-k', 'data-id', 'data-to', 'data-w'].map(function (k) { var v = ae.getAttribute(k); return v == null ? '' : '[' + k + '="' + String(v).replace(/"/g, '') + '"]'; }).join('') : '';
   render();
@@ -749,7 +757,9 @@ function bgRender() {
 function drawModal() {
   var box = document.getElementById('modal'), had = box.innerHTML !== '';
   box.innerHTML = S.modal ? S.modal() : '';
-  document.body.style.overflow = S.modal ? 'hidden' : '';
+  var dock = typeof cmDock === 'function' && cmDock();
+  document.body.style.overflow = S.modal && !dock ? 'hidden' : '';
+  document.body.classList.toggle('has-cmdock', !!dock);
   if (S.modal && !had) { var af = box.querySelector('[data-focus]'); if (af) { try { af.focus({ preventScroll: true }); } catch (e) {} } }
 }
 function openModal(fn) { S.modal = fn; drawModal(); }
@@ -2052,10 +2062,14 @@ SCREENS.settings = function () {
 };
 
 /* ---------- comment and PIN windows: sheets ---------- */
+/* beta 1.53 (Mauro, 9/12, comment from Home on the laptop: "the comment box is floating"): on a computer the comment is a panel on the right
+   side, the page stays open next to it (scroll it, open another page); the comment is saved with the page shown when it is saved.
+   On a phone it stays the window over the page */
+function cmDock() { return S.modal === commentModal && WIDE.matches; }
 function commentModal() {
-  return sheet('cmt', 'Comment', field('Your comment', 'ct', '<textarea id="ct" class="cyp-input" data-f="ct" data-focus>' + esc(S.f.ct || '') + '</textarea>') +
+  return (WIDE.matches ? function (h) { return h.replace('class="cyp-sheet-layer" role="dialog" aria-modal="true"', 'class="cyp-sheet-layer cmdock" role="dialog" aria-modal="false"'); } : function (h) { return h; })(sheet('cmt', 'Comment', (WIDE.matches ? small('The page stays open next to this panel: scroll it or open another page. The comment is saved with the page you see.') : '') + field('Your comment', 'ct', '<textarea id="ct" class="cyp-input" data-f="ct" data-focus>' + esc(S.f.ct || '') + '</textarea>') +
     (S.sess && S.sess.mode === 'admin' ? field('Your name', 'cn', '<input id="cn" class="cyp-input" data-f="cn" value="' + esc(S.f.cn || KV.get('cname', '')) + '">') : ''),
-    btn('Save the comment', 'data-a="commentSave"', 'primary block'));
+    btn('Save the comment', 'data-a="commentSave"', 'primary block')));
 }
 function pinModal() {
   return sheet('pt', { entry: 'New data entry PIN', admin: 'New overview PIN', delivery: 'Deliveries PIN' }[S.f.which],
@@ -3533,7 +3547,7 @@ A.copyComments = function () {
   else prompt('Copy the comments', text);
 };
 A.cdone = function (el) { var c = eatFind(view().comments, el.getAttribute('data-id')); queue({ kind: 'comment_done', cid: c.id, done: !c.done }); S.keepScroll = true; render(); };
-A.comment = function () { S.f.ct = ''; openModal(commentModal); };
+A.comment = function () { if (cmDock()) { var t = document.getElementById('ct'); if (t) t.focus(); return; } S.f.ct = ''; openModal(commentModal); };   /* beta 1.53: the panel already open keeps what is written */
 A.moreBack = function () { backFromMore(''); };
 A.modalClose = function () { S.msg = ''; closeModal(); };
 A.commentSave = function () {
