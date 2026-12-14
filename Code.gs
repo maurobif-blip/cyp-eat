@@ -1,6 +1,6 @@
 /* CYP EAT: the rules. The same text runs in the Google script (shared database), in the app (to show a change at once)
    and in the tests. Plain ES5 so it runs everywhere. */
-var EAT_VERSION = 'beta 1.55';
+var EAT_VERSION = 'beta 1.56';
 var EAT_MEALS = ['Breakfast', 'Lunch', 'Dinner'];
 /* the meals a centre can have now (20/11: breakfast is left out for now; old breakfast counts are still read) */
 var EAT_MEALS_ON = ['Lunch', 'Dinner'];
@@ -210,17 +210,89 @@ function eatFixed(db, centre, meal) { var c = eatCentre(db, centre), n = c && c.
 function eatPlan(db, centre, date) { return eatGet(db, 'plan', centre, eatMonday(date), ''); }
 function eatPlanDay(db, centre, date) { var p = eatPlan(db, centre, date), w = eatWeekday(date); if (!p) return null; var d = (p.data.days || {})[String(w === 0 ? 6 : w - 1)]; return d || null; }
 /* the plates of the day cooked here for other places, from the plan; nobody counts them here */
-/* the size of one portion of a food, in its own unit (kg, chicken, egg): set in the settings; a chicken is cut in 10 portions (Mauro, 24/11);
+/* the size of one portion of a food, in its own unit (kg, chicken, egg): set in the settings; a chicken is cut in 10 portions (Mauro, 24/11)
+   until 13/12/2026 and in 8 from 14/12/2026 (beta 1.56: Mauro, 14/12, the rule of Maria Chiara; the days already saved keep 10);
    otherwise what the plan of the day gives to one person (1.5 bags of mealie meal for 170 people = 0.22 kg). null when nothing says it */
+var EAT_CHK8 = '2026-12-14';
+function eatChickenPieces(date) { return date && date < EAT_CHK8 ? 10 : 8; }
 function eatPortionSize(db, centre, date, id) {
   var it = eatItem(db, id); if (!it) return null;
   if (it.portion > 0) return it.portion;
-  if (id === 'chk') return 0.1;
+  if (id === 'chk') return eatChickenPieces(date) ? 1 / eatChickenPieces(date) : 0.1;
   var day = eatPlanDay(db, centre, date), q = day && day.q ? day.q[id] : null, t = 0, k;
   if (!(q > 0)) return null;
   for (k in (day.p || {})) t += day.p[k] || 0; for (k in (day.o || {})) t += day.o[k] || 0;
   var use = it.unit === it.use ? q : (it.per > 0 ? q * it.per : null);
   return t && use != null ? Math.round(use / t * 1000) / 1000 : null;
+}
+/* beta 1.56 (handover of Maria Chiara, 14/12; Mauro: "il piano ordini integrato col piano settimanale"): the reference quantities of the order.
+   Pork 180 g a portion in every canteen, a chicken in 8 pieces. A food with "1 portion =" written in the settings takes that number.
+   The size is in the store unit of the food (kg, chickens); null for a food without a reference (eggs, beans, mealie meal: not fixed yet) */
+var EAT_REF = { prk: 0.18 };
+function eatRefSize(db, id, date) {
+  var it = eatItem(db, id); if (!it) return null;
+  if (it.portion > 0) return it.portion;
+  if (id === 'chk') return 1 / eatChickenPieces(date);
+  return EAT_REF[id] || null;
+}
+/* what the reference gives for the people of one day, from the foods of the menu of that day (q): pork alone, every portion has pork; chicken
+   alone, every portion has chicken; pork and chicken together (Minsundu on Tuesday and Thursday: chicken for who does not eat pork), the chickens
+   of the menu stay and the pork is for the other portions. Pork to the half kg, chickens whole. { prk: kg, chk: chickens } */
+function eatRefNeed(db, date, people, q) {
+  var out = {}, sp = eatRefSize(db, 'prk', date), sc = eatRefSize(db, 'chk', date), hp = q && q.prk > 0 && sp, hc = q && q.chk > 0 && sc;
+  if (!(people > 0)) return out;
+  if (hp && hc) { out.chk = q.chk; out.prk = Math.max(0, people - q.chk / sc) * sp; }
+  else if (hp) out.prk = people * sp;
+  else if (hc) out.chk = people * sc;
+  if (out.prk != null) out.prk = Math.ceil((out.prk - 0.05) / 0.5) * 0.5;
+  if (out.chk != null) out.chk = Math.ceil(out.chk - 0.05);
+  return out;
+}
+/* the portions a canteen usually serves on the day of the week of a date: the mean of the last counted days (4 at most) of the same day of the
+   week before the date, in the last 12 weeks, school days with school days and holidays with holidays (the numbers of the two are far apart).
+   No such day: the mean of all the counted days of the same kind. { n, days, wd: true when from the same day of the week }; null when nothing is counted */
+function eatUsualDays(db, centre, before) {
+  var out = [], d = eatAddDays(before, -84);
+  for (; d < before; d = eatAddDays(d, 1)) { if (!eatCountedDay(db, centre, d).counted) continue; var u = eatDayUse(db, centre, d); if (u.base != null && !u.skipped && u.base > 0) out.push({ d: d, n: u.base, wd: eatWeekday(d), hol: !!eatHoliday(d) }); }
+  return out;
+}
+function eatUsual(list, date) {
+  var hol = !!eatHoliday(date), w = eatWeekday(date), same = [], all = [], i;
+  for (i = list.length - 1; i >= 0; i--) { if (list[i].hol !== hol || list[i].d >= date) continue; if (all.length < 20) all.push(list[i].n); if (list[i].wd === w && same.length < 4) same.push(list[i].n); }
+  var a = same.length ? same : all; if (!a.length) return null;
+  return { n: a.reduce(function (s, x) { return s + x; }, 0) / a.length, days: a.length, wd: !!same.length };
+}
+/* the order of a week, from the menu of the week (one plan for what is cooked, ordered and delivered). For each food of the menu:
+   menu = what the menu of the week writes; ref = what the reference gives for the people of the menu; usual = what the reference gives for the
+   portions usually counted; got = what the delivery notes of the week brought (null before the week starts).
+   No menu saved for the week: the last menu before it (copied: its Monday). { has, monday, copied, rows: [{ id, menu, ref, usual, got }] } */
+function eatOrder(db, centre, monday, today) {
+  var out = { has: false, monday: monday, copied: '', rows: [] }, plan = eatPlan(db, centre, monday), i, e, w, id;
+  if (!plan) { for (i = 0; i < db.entries.length; i++) { e = db.entries[i]; if (e.type === 'plan' && e.centre === centre && !e.del && e.date < monday && (!plan || e.date > plan.date)) plan = e; } if (plan) out.copied = plan.date; }
+  if (!plan) return out;
+  var before = monday <= today ? monday : eatAddDays(today, 1), list = eatUsualDays(db, centre, before), by = {}, order = [];
+  for (w = 0; w < 7; w++) {
+    var day = (plan.data.days || {})[String(w)]; if (!day || !day.q) continue;
+    var date = eatAddDays(monday, w), people = 0, k; for (k in (day.p || {})) people += day.p[k] || 0; for (k in (day.o || {})) people += day.o[k] || 0;
+    var us = eatUsual(list, date), nr = eatRefNeed(db, date, people, day.q), nu = us ? eatRefNeed(db, date, us.n, day.q) : {};
+    for (id in day.q) {
+      if (!(day.q[id] > 0) || !eatItem(db, id)) continue;
+      if (!by[id]) { by[id] = { id: id, menu: 0, ref: null, usual: null, got: null, noUsual: false }; order.push(id); }
+      var r = by[id]; r.menu += day.q[id];
+      if (nr[id] != null) r.ref = (r.ref || 0) + nr[id];
+      if (nr[id] != null && nu[id] == null) r.noUsual = true;
+      if (nu[id] != null) r.usual = (r.usual || 0) + nu[id];
+    }
+  }
+  var notes = monday <= today ? eatNotes(db, monday, eatAddDays(monday, 6), centre) : null;
+  db.items.forEach(function (it) {
+    var r2 = by[it.id]; if (!r2) return;
+    if (r2.noUsual) r2.usual = null; delete r2.noUsual;
+    if (notes) { r2.got = 0; notes.forEach(function (n) { r2.got += eatNoteQ(n, centre)[it.id] || 0; }); r2.got = Math.round(r2.got * 1000) / 1000; }
+    r2.menu = Math.round(r2.menu * 1000) / 1000; out.rows.push(r2);
+  });
+  out.has = out.rows.length > 0;
+  return out;
 }
 /* A centre setting (beta 1.5): the dinner is cooked with the leftovers of lunch and its food is not in the food used.
    Off everywhere since beta 1.6 (comment of Mauro, 24/11 17:14): the sapa eats the food taken out like lunch, and the leftovers
@@ -1230,7 +1302,8 @@ function eatApply(db, mode, op, nowIso, info) {
 }
 /* keep only numbers and known fields */
 function eatClean(db, type, d) {
-  if (type === 'dnote') return { t: eatText(d.t, 600) };
+  /* beta 1.56 (Mauro, 14/12): ask = "The kitchen asks for a change", ticked by who writes the Daily for the head cook; ans = the office marked it answered */
+  if (type === 'dnote') { var dn = { t: eatText(d.t, 600) }; if (d.ask === true && dn.t) { dn.ask = true; if (d.ans === true) dn.ans = true; } return dn; }
   /* beta 1.45 (Mauro, 3/12, comment from the Overview: "here I need to take over and validate"): the office says the day of a centre is right */
   if (type === 'dvalid') return { ok: d.ok !== false };
   function qs(q) { var o = {}; if (!q) return o; for (var id in q) { if (id !== 'pcs' && !eatItem(db, id)) continue; var n = eatNum(q[id]); o[id] = n; } return o; }
@@ -1472,7 +1545,7 @@ function altWords_(it, a) {
 }
 function details_(db, e) {
   var d = e.data || {}, parts = [], id, it;
-  if (e.type === 'dnote') return d.t || '(comment taken out)';
+  if (e.type === 'dnote') return d.t ? d.t + (d.ask ? ' [The kitchen asks for a change' + (d.ans ? ': answered' : '') + ']' : '') : '(comment taken out)';
   if (e.type === 'dvalid') return d.ok ? 'Validated by the office' : 'Validation taken back';
   if (e.type === 'menu') {
     if (d.mm) parts.push(e.meal === 'Breakfast' ? 'Porridge' : 'Nshima');
