@@ -1,6 +1,6 @@
 /* CYP EAT: the rules. The same text runs in the Google script (shared database), in the app (to show a change at once)
    and in the tests. Plain ES5 so it runs everywhere. */
-var EAT_VERSION = 'beta 1.57';
+var EAT_VERSION = 'beta 1.58';
 var EAT_MEALS = ['Breakfast', 'Lunch', 'Dinner'];
 /* the meals a centre can have now (20/11: breakfast is left out for now; old breakfast counts are still read) */
 var EAT_MEALS_ON = ['Lunch', 'Dinner'];
@@ -333,7 +333,7 @@ function eatPlanCheck(db, centre, date) {
   for (id in bq) one(id);
   /* beta 1.9: the portions cooked against the portions of the plan (all meals and the other places) */
   var pp = 0; for (var pk in (day.p || {})) pp += day.p[pk] || 0; for (pk in (day.o || {})) pp += day.o[pk] || 0;
-  out.portions = { plan: pp, cooked: b && b.data.pc != null ? b.data.pc : null, why: b && b.data.pcw ? b.data.pcw : '' };
+  out.portions = { plan: pp, cooked: b && b.data.pc != null ? b.data.pc : null, why: b && b.data.pcw ? b.data.pcw : '' }; if (b && b.data.pce) out.portions.est = true;
   return out;
 }
 function eatPlates(p) { var t = p.data.n || 0, g = p.data.g || {}; for (var k in g) t += g[k] || 0; return t; }
@@ -435,7 +435,7 @@ function eatDayUse(db, centre, date) {
   if (sk && sk.data.on) { out.skipped = true; return out; }
   var b = eatGet(db, 'dbefore', centre, date, ''), a = eatGet(db, 'dafter', centre, date, ''), left = eatLeft(db, centre);
   if (!b) { if (sk && sk.data.before) out.skipped = true; return out; }
-  if (b.data.pc != null) { out.cookedP = b.data.pc; out.cookedWhy = b.data.pcw || ''; }
+  if (b.data.pc != null) { out.cookedP = b.data.pc; out.cookedWhy = b.data.pcw || ''; if (b.data.pce) out.cookedEst = true; }
   out.pp = b.data.pp || null;
   /* beta 1.11 (Letizia, 26/11: not enough of one protein, they complete with another; switch protein while counting the portions): the share of each protein
      in the portions counted goes to all the portions of the day (dinner and other places too) */
@@ -1373,7 +1373,7 @@ function eatClean(db, type, d) {
     /* beta 1.13: the kg in one bucket, for the foods written in buckets */
     var ako = {}, anyAk = false; for (var akk in (d.ak || {})) { var akn = eatNum(d.ak[akk]); if (EAT_ALT[akk] && pco.u[akk] === 'alt' && akn != null && akn > 0) { ako[akk] = Math.min(100, akn); anyAk = true; } }
     if (anyAk) pco.ak = ako;
-    if (d.pc != null && eatNum(d.pc) != null) { pco.pc = Math.max(0, Math.min(5000, Math.round(eatNum(d.pc)))); var pw = eatText(d.pcw, 300); if (pw) pco.pcw = pw; }
+    if (d.pc != null && eatNum(d.pc) != null) { pco.pc = Math.max(0, Math.min(5000, Math.round(eatNum(d.pc)))); var pw = eatText(d.pcw, 300); if (pw) pco.pcw = pw; if (d.pce === true) pco.pce = true; }
     /* beta 1.10 (Daniela, 26/11: pork today, chicken for who does not eat pork): the portions that had each food, when not everyone had all */
     var ppo = {}, anyPp = false; for (var ppk in (d.pp || {})) { var ppn = eatNum(d.pp[ppk]); if (eatItem(db, ppk) && ppn != null && ppn > 0) { ppo[ppk] = Math.min(5000, Math.round(ppn)); anyPp = true; } }
     if (anyPp) pco.pp = ppo;
@@ -1601,7 +1601,7 @@ function details_(db, e) {
     var alt = d.alt && d.alt[id], how = alt ? ' (written: ' + altWords_(it, alt) + ')' : '';
     parts.push(it.name + ' ' + (nc[id] || q[id] == null ? 'not counted' : (d.ab && d.ab[id] ? 'about ' : '') + q[id] + ' ' + unit + how));
   }
-  if (e.type === 'dbefore' && d.pc != null) parts.push('Portions cooked ' + d.pc + (d.pcw ? ' (why different from the menu of the week: ' + d.pcw + ')' : ''));
+  if (e.type === 'dbefore' && d.pc != null) parts.push('Portions cooked ' + d.pc + (d.pce ? ' (estimate)' : '') + (d.pcw ? ' (why different from the menu of the week: ' + d.pcw + ')' : ''));
   if (e.type === 'dbefore' && d.pp) for (var ppk in d.pp) { var ppi = eatItem(db, ppk); if (ppi) parts.push(ppi.name + ' for ' + d.pp[ppk] + ' portions'); }
   if (e.type === 'note') (d.parts || []).forEach(function (pt) { var w = []; for (var k in pt.q) { var pit = eatItem(db, k); if (pit) w.push(pt.q[k] + ' ' + pit.unit + ' of ' + pit.name.toLowerCase()); } parts.push('Of which for ' + pt.name + ': ' + w.join(', ')); });
   if (e.type === 'note' && d.days) parts.push('Should last ' + d.days + (d.days === 1 ? ' day' : ' days'));
