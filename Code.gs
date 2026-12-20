@@ -1,6 +1,6 @@
 /* CYP EAT: the rules. The same text runs in the Google script (shared database), in the app (to show a change at once)
    and in the tests. Plain ES5 so it runs everywhere. */
-var EAT_VERSION = 'beta 1.61';
+var EAT_VERSION = 'beta 1.62';
 var EAT_MEALS = ['Breakfast', 'Lunch', 'Dinner'];
 /* the meals a centre can have now (20/11: breakfast is left out for now; old breakfast counts are still read) */
 var EAT_MEALS_ON = ['Lunch', 'Dinner'];
@@ -16,7 +16,7 @@ var EAT_ALT = { bea: { unit: 'buckets', one: 'bucket' } };
    with its name (data.meals[m].other). It has no quantity of its own; its portions are counted apart with the key below */
 var EAT_OTHER = 'oth';
 /* beta 1.32 (Mauro, 2/12: "a comment section in the leftovers, so they comment anything unusual at the end of the day"): dnote, the comment of the day of a centre */
-var EAT_TYPES = ['people', 'menu', 'before', 'after', 'skip', 'received', 'endweek', 'note', 'startweek', 'dmenu', 'dbefore', 'dafter', 'dskip', 'plan', 'staff', 'dnote', 'dvalid'];
+var EAT_TYPES = ['people', 'menu', 'before', 'after', 'skip', 'received', 'endweek', 'note', 'startweek', 'dmenu', 'dbefore', 'dafter', 'dskip', 'plan', 'staff', 'dnote', 'dvalid', 'pantry'];
 /* the types written for one meal; all the others are for a day, a week or a note, without a meal */
 var EAT_MEAL_TYPES = ['people', 'menu', 'before', 'after', 'skip'];
 /* what who counts writes for one day of a centre (taken out together by "undo the data of today") */
@@ -299,6 +299,32 @@ function eatOrder(db, centre, monday, today) {
 /* A centre setting (beta 1.5): the dinner is cooked with the leftovers of lunch and its food is not in the food used.
    Off everywhere since beta 1.6 (comment of Mauro, 24/11 17:14): the sapa eats the food taken out like lunch, and the leftovers
    are the food not served after the last meal, to keep for another day. The overview can still turn it on for a centre. */
+/* ---------- the store room of dry food and cleaning (beta 1.62, handover of Maria Chiara; Mauro, 20/12) ----------
+   The monthly shopping (Sumaria) is kept in the store room of Minsundu and given to the other centres. The app keeps one list:
+   for each item the quantity to have at the start of a month (usual) and the last count (have). To order = usual - have.
+   EAT_PANTRY is the first list: the order of October 2026 (quotations 07591 and 07592 of 28/09/2026), with the quantities of that order. */
+var EAT_PANTRY_CENTRE = 'MIN';
+var EAT_PANTRY = [
+  ['Food', 'Cooking oil 20 l', 'cans', 5], ['Food', 'Cooking oil 750 ml', 'bottles', 8], ['Food', 'Sugar', 'bales', 8], ['Food', 'Salt 50 kg', 'bags', 1],
+  ['Food', 'Bisto', 'boxes', 2], ['Food', 'Royco', 'boxes', 2], ['Food', 'Tea 250 g', 'boxes', 1], ['Food', 'Rajah', 'packs', 6], ['Food', 'Flour 10 kg', 'bags', 1],
+  ['Cleaning', 'Tissue', 'rolls', 50], ['Cleaning', 'Mutton cloth', 'rolls', 1], ['Cleaning', 'Boom washing powder 500 g', 'boxes', 1],
+  ['Cleaning', 'Domestos', 'boxes', 1], ['Cleaning', 'Dish wash (Boom paste)', 'pieces', 10]
+];
+function eatPantryStart() { return EAT_PANTRY.map(function (r) { return { g: r[0], n: r[1], u: r[2], usual: r[3], have: null }; }); }
+/* the last count of the store room up to a day, or null */
+function eatPantry(db, upTo) {
+  var best = null;
+  for (var i = 0; i < db.entries.length; i++) { var e = db.entries[i]; if (e.type !== 'pantry' || e.del || e.centre !== EAT_PANTRY_CENTRE || (upTo && e.date > upTo)) continue; if (!best || e.date > best.date) best = e; }
+  return best;
+}
+/* to order for one row: null when the usual quantity or the count is not written */
+function eatPantryNeed(r) { return r && r.usual != null && r.have != null ? Math.max(0, Math.round((r.usual - r.have) * 100) / 100) : null; }
+/* the rows of a count with what to order; order = the rows to buy, open = the rows that cannot be worked out */
+function eatPantryState(rows) {
+  var out = { rows: [], order: 0, open: 0, enough: 0 };
+  (rows || []).forEach(function (r) { var n = eatPantryNeed(r); out.rows.push({ g: r.g, n: r.n, u: r.u, usual: r.usual, have: r.have, need: n }); if (n == null) out.open++; else if (n > 0) out.order++; else out.enough++; });
+  return out;
+}
 function eatDinLeft(db, centre) { var c = eatCentre(db, centre); if (!c || c.meals.indexOf('Dinner') < 0) return false; return c.dinLeft === true; }
 function eatPlanOthers(day) { var t = 0; if (day && day.o) for (var k in day.o) t += day.o[k] || 0; return t; }
 /* what the photo reader read on a plan, made into the data of a plan entry: kitchen, Monday of the week, days */
@@ -1217,6 +1243,8 @@ function eatApply(db, mode, op, nowIso, info) {
     if (EAT_TYPES.indexOf(e.type) < 0 || !eatCentre(db, e.centre) || !eatIsDate(e.date)) return { ok: false, error: 'fields' };
     if (e.type !== 'note' && eatCentre(db, e.centre).place) return { ok: false, error: 'place' };
     if (e.type === 'plan' && eatMonday(e.date) !== e.date) return { ok: false, error: 'fields' };
+    /* the store room is counted by the office, for the centre that keeps it */
+    if (e.type === 'pantry' && (mode !== 'admin' || e.centre !== EAT_PANTRY_CENTRE)) return { ok: false, error: 'rights' };
     if (e.date > (e.type === 'plan' ? eatAddDays(eatToday(nowIso), 7) : eatToday(nowIso))) return { ok: false, error: 'future' };
     var meal = e.meal || '';
     if (EAT_MEAL_TYPES.indexOf(e.type) >= 0 && EAT_MEALS.indexOf(meal) < 0) return { ok: false, error: 'meal' };
@@ -1419,6 +1447,13 @@ function eatClean(db, type, d) {
   if (type === 'dnote') { var dn = { t: eatText(d.t, 600) }; if (d.ask === true && dn.t) { dn.ask = true; if (d.ans === true) dn.ans = true; } return dn; }
   /* beta 1.45 (Mauro, 3/12, comment from the Overview: "here I need to take over and validate"): the office says the day of a centre is right */
   if (type === 'dvalid') return { ok: d.ok !== false };
+  /* beta 1.62 (Mauro, 20/12: the store room of dry food and cleaning, "what should be there and what to order"): one count of the
+     store room. Each row: name, unit, the quantity the centre keeps for a month (usual) and the quantity counted (have) */
+  if (type === 'pantry') {
+    var pr = [], pnn = function (x) { var v = eatNum(x); return v == null || v < 0 ? null : Math.min(100000, v); };
+    (d.rows || []).forEach(function (r) { var rn = eatText(r && r.n, 60); if (rn && pr.length < 80) pr.push({ n: rn, u: eatText(r.u, 24), g: eatText(r.g, 24), usual: pnn(r.usual), have: pnn(r.have) }); });
+    return { rows: pr, shop: eatText(d.shop, 60), remark: eatText(d.remark, 200) };
+  }
   function qs(q) { var o = {}; if (!q) return o; for (var id in q) { if (id !== 'pcs' && !eatItem(db, id)) continue; var n = eatNum(q[id]); o[id] = n; } return o; }
   function ncs(nc) { var o = {}; if (!nc) return o; for (var id in nc) if (nc[id]) o[id] = true; return o; }
   if (type === 'people') {
@@ -1660,6 +1695,7 @@ function details_(db, e) {
   var d = e.data || {}, parts = [], id, it;
   if (e.type === 'dnote') return d.t ? d.t + (d.ask ? ' [The kitchen asks for a change' + (d.ans ? ': answered' : '') + ']' : '') : '(comment taken out)';
   if (e.type === 'dvalid') return d.ok ? 'Validated by the office' : 'Validation taken back';
+  if (e.type === 'pantry') return (d.rows || []).map(function (r) { var n = eatPantryNeed(r); return r.n + ': ' + (r.have == null ? 'not counted' : r.have) + ' of ' + (r.usual == null ? '?' : r.usual) + ' ' + r.u + (n ? ', order ' + n : ''); }).join(' · ');
   if (e.type === 'menu') {
     if (d.mm) parts.push(e.meal === 'Breakfast' ? 'Porridge' : 'Nshima');
     if (d.bread) parts.push('Bread');
@@ -1695,7 +1731,7 @@ function details_(db, e) {
   if (e.type === 'after' && (d.kept != null || d.keptNc)) parts.push('Meals kept for later: ' + (d.keptNc ? 'not counted' : d.kept));
   return parts.join('; ');
 }
-var STEP_ = { menu: 'What we eat', before: 'Quantities before', after: 'Quantities after', skip: 'Food not counted', received: 'Food delivered', endweek: 'End of the week', startweek: 'Start of the week', dmenu: 'What we eat today', dbefore: 'Quantities for today', dafter: 'Leftovers', dskip: 'Food not counted', dnote: 'Comment of the day' , dvalid: 'Validated by the office' };
+var STEP_ = { pantry: 'Store room count', menu: 'What we eat', before: 'Quantities before', after: 'Quantities after', skip: 'Food not counted', received: 'Food delivered', endweek: 'End of the week', startweek: 'Start of the week', dmenu: 'What we eat today', dbefore: 'Quantities for today', dafter: 'Leftovers', dskip: 'Food not counted', dnote: 'Comment of the day' , dvalid: 'Validated by the office' };
 /* after "start clean": the rows of the tests leave the sheets people, food and stock (the header stays; deliveries, log and comments stay) */
 function cleanSheets_() {
   ['people', 'food', 'stock'].forEach(function (name) {
