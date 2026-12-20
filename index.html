@@ -328,6 +328,8 @@ a.hmwd__col { text-decoration: none; color: inherit; }
 .patab__h { border-top: 0; color: var(--ink-muted); font-size: var(--text-small, .875rem); }
 .palist { margin: 0; padding-left: 1.2em; } .palist li { padding: 2px 0; }
 .pago { justify-content: flex-start; text-align: left; }
+.mck .cyp-banner { margin: 4px 0 12px; font-weight: 400; }
+.mck .cyp-banner b { font-weight: 700; }
 </style>
 </head>
 <body>
@@ -1209,7 +1211,7 @@ function convRow(it, q, u, size) { if (u !== 'portion') return eatConv(it, q, u)
 /* leftovers: in portions when the size of a portion is known, else in kg, bags or trays */
 function afterTog(it, u, size) {
   var cur = rowUnit(it, u), opts = (size > 0 ? ['portion'] : []).concat(it.unit === it.use ? ['use'] : ['unit', 'use']);
-  return (size > 0 && cur === 'portion' ? '<p class="small muted">1 portion = ' + fmt(size) + ' ' + esc(it.use) + (it.id === 'chk' ? ' (a chicken is cut in 10)' : '') + '</p>' : '') +
+  return (size > 0 && cur === 'portion' ? '<p class="small muted">1 portion = ' + fmt(size) + ' ' + esc(it.use) + (it.id === 'chk' ? ' (a chicken is cut in ' + eatChickenPieces(S.date) + ')' : '') + '</p>' : '') +
     (size > 0 ? '' : '<p class="small muted">To write it in portions, set its quantity in the menu of the week, or the size of a portion in Overview, Settings, Food and units.</p>') +
     (opts.length > 1 ? choice('', opts.map(function (x) { return { l: x === 'portion' ? 'In portions' : 'In ' + esc(x === 'unit' ? it.unit : it.use), on: x === cur, at: 'data-a="unit" data-k="' + it.id + '" data-v="' + x + '"' }; }), { name: 'au_' + it.id }) : '');
 }
@@ -1246,12 +1248,13 @@ SCREENS.menu = function () {
   }).join('') + btn('Next: quantities for today', 'data-a="saveMenu"', 'primary block') + skipBtn('menu');
 };
 function foodRowsHtml(f, after) {
-  var db = view(), out = '';
+  var db = view(), out = '', lastProt = f.rows.filter(function (id) { return id === 'prk' || id === 'chk' || id === 'egg'; }).pop();
   f.rows.forEach(function (id) {
     var it = eatItem(db, id); if (!it) return;
     var un = rowUnit(it, f.u[id]), ut = un === 'portion' ? 'portions' : unitName(it, un), size = f.ps ? f.ps[id] : null;
     out += qRow(id, (id === 'veg' && f.vegName ? f.vegName : it.name), ut, f.q[id], !!f.nc[id], un === 'portion' ? 1 : stepOf(ut), after ? afterTog(it, f.u[id], size) : unitTog(it, f.u[id]));
     if (id === 'chk' && !(after && un === 'portion')) out += qRow('pcs', after ? 'Chicken pieces left' : 'Chicken pieces cut', 'pieces', f.q.pcs, !!f.nc.pcs, 1);
+    if (!after && id === lastProt) out += '<div id="mck" class="mck">' + meatCheck(db) + '</div>';
   });
   return out;
 }
@@ -1446,10 +1449,10 @@ function cookedCard(db) {
 }
 /* beta 1.61 (comment of Giovanni, 17/12, Minsundu: "Small pieces"; Mauro 20/12: 350 portions cut from 39 kg of pork; eggs "tra 1 uovo e 1 uovo e
    mezzo"): with the portions cooked and the protein taken out written, the protein a portion against the reference (pork 180 g, a chicken in 8
-   pieces, 1 egg), before the kitchen cuts it */
+   pieces, 1 egg), before the kitchen cuts it. Beta 1.63 (Mauro 20/12: "subito visibile a chi encoda, non sopra, bensi sotto al numero dei
+   polli"): a coloured line right under the last of pork, chicken and eggs (`mck`), no longer under the portions cooked */
 function meatCheck(db) {
-  var n = eatNum(S.f.q.pc); if (!(n > 0)) return '';
-  var refP = 0, parts = [], one = null;
+  var n = eatNum(S.f.q.pc), refP = 0, parts = [], one = null;
   ['prk', 'chk', 'egg'].forEach(function (id) {
     var it = eatItem(db, id), q = eatNum(S.f.q[id]), u = (S.f.u || {})[id]; if (!it || !(q > 0) || u === 'portion' || u === 'alt') return;
     var c = eatConv(it, q, u || 'unit'), size = eatRefSize(db, id, S.date); if (c.unit == null || !(size > 0)) return;
@@ -1457,16 +1460,17 @@ function meatCheck(db) {
     parts.push(id === 'egg' ? nf(c.unit * it.per) + ' eggs' : (it.unit === 'kg' ? fmt(c.unit) + ' kg of ' + it.name.toLowerCase() : qtyUnit(c.unit, it.unit)));
   });
   if (!parts.length) return '';
+  if (!(n > 0)) return '<p class="small muted">Write the portions cooked today, at the top of the page, to check the size of a portion.</p>';
   var r = refP / n, enough = Math.floor(refP), what = parts.join(' and ') + ' for ' + plural(n, 'portion', 'portions'), per;
   if (one && one.id === 'prk') per = ': ' + Math.round(one.unit * 1000 / n) + ' g a portion. The reference is ' + Math.round(one.size * 1000) + ' g';
   else if (one && one.id === 'egg') per = ': ' + fmt(Math.round(one.unit * one.it.per / n * 10) / 10) + ' eggs a portion. The reference is 1 to 1.5 eggs';
   else if (one && one.id === 'chk') per = ': ' + fmt(Math.round(one.unit / one.size / n * 10) / 10) + ' pieces a portion. The reference is 1 piece, a chicken in ' + Math.round(1 / one.size);
   else per = ': enough for ' + nf(enough) + ' portions at the reference';
-  if (r >= 0.9) return '<p class="small">' + tag('ok', 'Protein') + ' ' + esc(what + per) + '.</p>';
-  return '<p>' + tag(r <= 0.7 ? 'danger' : 'warn', 'Small portions') + ' ' + esc(what + per) + '. This is enough for about ' + nf(enough) + ' portions. Tell the cooks the size of a portion, or cook fewer portions.</p>';
+  if (r >= 0.9) return banner('ok', '<b>Protein: enough.</b> ' + esc(what + per) + '.');
+  return banner(r <= 0.7 ? 'danger' : 'warn', '<b>Small portions.</b> ' + esc(what + per) + '. This is enough for about ' + nf(enough) + ' portions. Tell the cooks the size of a portion, or cook fewer portions.', 'alert');
 }
 function cookedMatch(db) {
-  var pp = planPortions(db, S.sess.centre, S.date), n = eatNum(S.f.q.pc), mc = meatCheck(db);
+  var pp = planPortions(db, S.sess.centre, S.date), n = eatNum(S.f.q.pc), mc = '';
   if (!pp) return small('No menu of the week for today.') + mc;
   var line = 'Menu of the week: ' + plural(pp.tot, 'portion', 'portions') + ' (' + esc(pp.words) + ').';
   if (n == null) return small(line);
@@ -3369,6 +3373,7 @@ A.step = function (el) {
 };
 function liveUpdate() {
   var fxt = document.querySelector('[data-fxtot]'); if (fxt && S.scr === 'people') { var fc = document.createElement('div'); fc.innerHTML = fixedCards(view(), S.sess.centre); var nt = fc.querySelectorAll('[data-fxtot]'), ot = document.querySelectorAll('[data-fxtot]'); for (var fi = 0; fi < ot.length && fi < nt.length; fi++) ot[fi].innerHTML = nt[fi].innerHTML; }
+  var mck = document.getElementById('mck'); if (mck && S.scr === 'before') mck.innerHTML = meatCheck(view());
   var pcm = document.getElementById('pcm'); if (pcm && S.scr === 'before') { var hadW = document.activeElement && document.activeElement.id === 'pcw'; pcm.innerHTML = cookedMatch(view()); if (hadW) { var w9 = document.getElementById('pcw'); if (w9) w9.focus(); } }
   if (S.scr === 'endweek' || S.scr === 'startweek') view().items.forEach(function (it) { var cv = document.getElementById('cv_' + it.id); if (cv) cv.innerHTML = countConvLine(it); });
   var bal = document.getElementById('bal'); if (bal && S.scr === 'after') { bal.innerHTML = balanceHtml(); var prn = eatNum(S.f.q.pr), pfs = document.querySelectorAll('[data-q^="pf_"]'); for (var pi = 0; pi < pfs.length; pi++) pfs[pi].placeholder = prn == null ? 0 : Math.round(prn); }
