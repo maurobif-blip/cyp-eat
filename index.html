@@ -321,6 +321,7 @@ body.cmpick main *:hover, body.cmpick nav *:hover { outline: 2px solid var(--dan
   .scp a > span:not(.cyp-tag) { grid-column: 1; }
   .scp a > .cyp-go { grid-column: 2; grid-row: 1 / 3; align-self: center; }
 }
+a.hmwd__col { text-decoration: none; color: inherit; }
 </style>
 </head>
 <body>
@@ -745,8 +746,8 @@ function fixedMeals() { return centreMeals().filter(function (m) { return countM
 function navItems() {
   var m = S.sess.mode;
   /* beta 1.45: the office correcting a day has the pages of who counts, and Overview to go back */
-  if (m === 'admin' && S.oe) return [['people', 'Portions', 'people'], ['today', 'Daily', 'food'], ['ovday', 'Overview', 'chart']];
-  return (m === 'admin' ? [['home', 'Home', 'home'], ['overview', 'Overview', 'chart'], ['settings', 'Settings', 'gear']] : (m === 'delivery' ? [] : [['people', 'Portions', 'people'], ['today', 'Daily', 'food'], ['week', 'Weekly', 'week']]));
+  if (m === 'admin' && S.oe) return [['people', 'Portions', 'people'], ['today', 'Daily', 'food'], ['ovday', 'Weekly', 'chart']];
+  return (m === 'admin' ? [['home', 'General', 'home'], ['overview', 'Weekly', 'chart'], ['settings', 'Settings', 'gear']] : (m === 'delivery' ? [] : [['people', 'Portions', 'people'], ['today', 'Daily', 'food'], ['week', 'Weekly', 'week']]));
 }
 function navOn() { var s = S.scr, m = S.sess.mode; if (m === 'admin' && S.oe) return NAV[s] === 'people' || NAV[s] === 'today' ? NAV[s] : 'ovday'; if (m === 'admin') return s === 'settings' || s === 'setsec' ? 'settings' : (s === 'home' ? 'home' : 'overview'); if (m === 'delivery') return s === 'snap' ? 'snap' : 'deliver'; return NAV[s]; }
 function navBar(wide) {
@@ -1437,14 +1438,35 @@ function cookedCard(db) {
     choice('', [{ l: 'An estimate', on: !!S.f.pce, at: 'data-a="pcEst"' }], { many: true, aria: 'The number of portions cooked is an estimate' }) +
     '<div id="pcm">' + cookedMatch(db) + '</div>');
 }
+/* beta 1.61 (comment of Giovanni, 17/12, Minsundu: "Small pieces"; Mauro 20/12: 350 portions cut from 39 kg of pork; eggs "tra 1 uovo e 1 uovo e
+   mezzo"): with the portions cooked and the protein taken out written, the protein a portion against the reference (pork 180 g, a chicken in 8
+   pieces, 1 egg), before the kitchen cuts it */
+function meatCheck(db) {
+  var n = eatNum(S.f.q.pc); if (!(n > 0)) return '';
+  var refP = 0, parts = [], one = null;
+  ['prk', 'chk', 'egg'].forEach(function (id) {
+    var it = eatItem(db, id), q = eatNum(S.f.q[id]), u = (S.f.u || {})[id]; if (!it || !(q > 0) || u === 'portion' || u === 'alt') return;
+    var c = eatConv(it, q, u || 'unit'), size = eatRefSize(db, id, S.date); if (c.unit == null || !(size > 0)) return;
+    refP += c.unit / size; one = parts.length ? null : { id: id, it: it, unit: c.unit, size: size };
+    parts.push(id === 'egg' ? nf(c.unit * it.per) + ' eggs' : (it.unit === 'kg' ? fmt(c.unit) + ' kg of ' + it.name.toLowerCase() : qtyUnit(c.unit, it.unit)));
+  });
+  if (!parts.length) return '';
+  var r = refP / n, enough = Math.floor(refP), what = parts.join(' and ') + ' for ' + plural(n, 'portion', 'portions'), per;
+  if (one && one.id === 'prk') per = ': ' + Math.round(one.unit * 1000 / n) + ' g a portion. The reference is ' + Math.round(one.size * 1000) + ' g';
+  else if (one && one.id === 'egg') per = ': ' + fmt(Math.round(one.unit * one.it.per / n * 10) / 10) + ' eggs a portion. The reference is 1 to 1.5 eggs';
+  else if (one && one.id === 'chk') per = ': ' + fmt(Math.round(one.unit / one.size / n * 10) / 10) + ' pieces a portion. The reference is 1 piece, a chicken in ' + Math.round(1 / one.size);
+  else per = ': enough for ' + nf(enough) + ' portions at the reference';
+  if (r >= 0.9) return '<p class="small">' + tag('ok', 'Protein') + ' ' + esc(what + per) + '.</p>';
+  return '<p>' + tag(r <= 0.7 ? 'danger' : 'warn', 'Small portions') + ' ' + esc(what + per) + '. This is enough for about ' + nf(enough) + ' portions. Tell the cooks the size of a portion, or cook fewer portions.</p>';
+}
 function cookedMatch(db) {
-  var pp = planPortions(db, S.sess.centre, S.date), n = eatNum(S.f.q.pc);
-  if (!pp) return small('No menu of the week for today.');
+  var pp = planPortions(db, S.sess.centre, S.date), n = eatNum(S.f.q.pc), mc = meatCheck(db);
+  if (!pp) return small('No menu of the week for today.') + mc;
   var line = 'Menu of the week: ' + plural(pp.tot, 'portion', 'portions') + ' (' + esc(pp.words) + ').';
   if (n == null) return small(line);
   var d = Math.round(n) - pp.tot;
-  if (!d) return small(line) + '<p>' + tag('ok', 'Matches the menu of the week') + '</p>';
-  return small(line) + '<p>' + tag('warn', Math.abs(d) + (d > 0 ? ' more' : ' fewer') + ' than the menu of the week') + '</p>' +
+  if (!d) return small(line) + '<p>' + tag('ok', 'Matches the menu of the week') + '</p>' + mc;
+  return small(line) + '<p>' + tag('warn', Math.abs(d) + (d > 0 ? ' more' : ' fewer') + ' than the menu of the week') + '</p>' + mc +
     field(d > 0 ? 'Reason for more portions than the menu of the week' : 'Reason for fewer portions than the menu of the week', 'pcw', '<input id="pcw" class="cyp-input" type="text" maxlength="300" data-f="pcw" value="' + esc(S.f.pcw || '') + '">');
 }
 /* ---------- delivery notes: one person copies the Self Reliance notes once a week ---------- */
@@ -1452,10 +1474,20 @@ function noteItems(db, q) { var p = []; db.items.forEach(function (it) { if (q[i
 function gapsText(gaps) { return gaps.map(function (g) { return g.from === g.to ? g.from : g.from + ' to ' + g.to; }).join(', '); }
 SCREENS.deliveries = function () {
   var db = view(), mon = S.week, notes = eatNotes(db, mon, eatAddDays(mon, 6)), gaps = eatNoteGaps(db);
-  var out = (S.sess.mode === 'admin' ? backBtn('overview', 'Overview') : weekLink()) + title('Delivery notes') + '<p class="muted">Copy the delivery notes of Self Reliance once a week, one by one.</p>' + weekBar() +
+  var out = (S.sess.mode === 'admin' ? backBtn('overview', 'Weekly') : weekLink()) + title('Delivery notes') + '<p class="muted">Copy the delivery notes of Self Reliance once a week, one by one.</p>' + weekBar() +
     btn('Add a delivery note', 'data-a="noteNew"', 'primary block') + inboxCard();
   /* beta 1.47 (Mauro, 7/12: "quelle che mi segnali come mancanti non le capisco") */
-  if (gaps.length) out += banner('danger', 'Missing notes: ' + gapsText(gaps) + '. The notes before and after these numbers are saved. Find these in the booklet and save them, or ask for a photo. Write a torn or cancelled note in a comment.');
+  if (gaps.length) out += banner('danger', 'Missing notes: ' + gapsText(gaps) + '. The notes before and after these numbers are saved. Find these in the booklet and save them, or ask for a photo.' + (S.sess.mode === 'admin' ? ' A note cancelled or torn in the booklet: mark it below.' : ' Write a torn or cancelled note in a comment.'));
+  /* beta 1.61 (Mauro, comment of 18/12: "dammi possibilità di addressare questa cosa: era una bolla cancellata"): the office marks a missing
+     number as cancelled or torn; it is saved as a note without food, taken away (off), so the number is no longer missing and counts nowhere.
+     Saving a real note with that number later replaces it */
+  if (gaps.length && S.sess.mode === 'admin') {
+    var miss = []; gaps.forEach(function (g) { for (var x = g.from; x <= g.to && miss.length < 12; x++) miss.push(x); });
+    out += card(h3('Cancelled or torn notes') + list(miss.map(function (no) {
+      return S.f.voidAsk === String(no) ? '<div class="cyp-row"><div class="cyp-row__text"><b>No. ' + no + ' cancelled or torn?</b><span>It will not be counted as missing. If you find it later, save it as usual.</span><div class="two">' + btn('Yes, cancelled', 'data-a="noteVoid" data-no="' + no + '"', 'primary') + btn('No', 'data-a="noteVoidNo"') + '</div></div></div>'
+        : row('', 'No. ' + no, 'Not saved', btn('Cancelled or torn', 'data-a="noteVoidAsk" data-no="' + no + '"'));
+    }).join('')));
+  }
   var any = false;
   places(db).forEach(function (c) {
     var ns = notes.filter(function (n) { return eatNoteHas(n, c.id); }); if (!ns.length) return; any = true;
@@ -2460,7 +2492,7 @@ function usageCard(db, cs, accs, mon, today, wide) {
    all the canteens and one for each, with the problem of each day in one sentence; each sentence opens the day */
 var SCLEV = { ok: 'Good', warn: 'To check', danger: 'Problem' };
 function scoreNum(sc, lev) { return '<span class="scnum scnum--' + lev + '"><strong class="num">' + sc + '</strong><span>/100</span></span>'; }
-function meatWords(db, m) { return m.map(function (x) { var it = eatItem(db, x.id); return it.unit === 'kg' ? fmt(x.out) + ' kg of ' + it.name.toLowerCase() : qtyUnit(x.out, it.unit); }).join(' and '); }
+function meatWords(db, m) { return m.map(function (x) { var it = eatItem(db, x.id); return x.id === 'egg' && it.per ? nf(x.out * it.per) + ' eggs' : it.unit === 'kg' ? fmt(x.out) + ' kg of ' + it.name.toLowerCase() : qtyUnit(x.out, it.unit); }).join(' and '); }
 function scoreLine(db, p) {
   if (p.week === 'fridge') return 'Weekly stock count of ' + dayName(p.date) + ': ' + p.missing.map(function (m) { var it = eatItem(db, m.id); return qtyUnit(m.n, m.unit) + (m.unit.toLowerCase().indexOf(it.name.toLowerCase().slice(0, 4)) === 0 ? '' : ' of ' + it.name.toLowerCase()); }).join(', ') + ' missing' + (p.sure ? '.' : ', maybe cooked on days without the food written.');
   if (p.week === 'nofridge') return 'Nobody did the weekly stock count.';
@@ -2468,8 +2500,10 @@ function scoreLine(db, p) {
   var t = [];
   if (p.protein) {
     var only = p.meat.length === 1 ? eatItem(db, p.meat[0].id) : null;
-    t.push(only && only.unit === 'kg' ? nf(p.cooked) + ' portions cooked with ' + meatWords(db, p.meat) + ': ' + Math.round(p.per * 1000) + ' g a portion, the reference is ' + Math.round(p.meat[0].size * 1000) + ' g.'
-      : nf(p.cooked) + ' portions cooked with ' + meatWords(db, p.meat) + ': meat for ' + nf(p.refP) + ' portions at the reference.');
+    var eggOne = only && p.meat[0].id === 'egg' && only.per;
+    if (eggOne) t.push(nf(p.cooked) + ' portions cooked with ' + meatWords(db, p.meat) + ': ' + fmt(Math.round(p.meat[0].out * only.per / p.cooked * 10) / 10) + ' eggs a portion, the reference is 1 to 1.5 eggs.');
+    else t.push(only && only.unit === 'kg' ? nf(p.cooked) + ' portions cooked with ' + meatWords(db, p.meat) + ': ' + Math.round(p.per * 1000) + ' g a portion, the reference is ' + Math.round(p.meat[0].size * 1000) + ' g.'
+      : nf(p.cooked) + ' portions cooked with ' + meatWords(db, p.meat) + ': enough for ' + nf(p.refP) + ' portions at the reference.');
   }
   if (p.leftBad) t.push((p.eaten != null ? nf(p.eaten) + ' ate, ' : '') + plural(p.left, 'portion', 'portions') + ' left (' + Math.round(100 * p.leftPct) + '% of ' + nf(p.cooked) + ' cooked).');
   if (p.plan && p.cooked && Math.abs(p.cooked - p.plan) > 0.1 * p.plan && (p.protein || p.leftBad)) t.push('The menu of the week said ' + nf(p.plan) + ' portions' + (p.why ? ' (written: "' + esc(p.why) + '")' : '') + '.');
@@ -2492,17 +2526,33 @@ function scoreBlock(db, cs, mon, t) {
       '<p class="small">' + cs.map(function (c, i) { return sc[i].score == null ? '' : esc(shown(c.name)) + ' ' + sc[i].score; }).filter(Boolean).join(' · ') + (none.length ? '. Nothing written: ' + none.map(function (c) { return esc(shown(c.name)); }).join(', ') + '.' : '') + '</p></div>'
     : '<div class="cyp-card cyp-card--stack sccard sccard--all" data-scoreall><p class="muted">No canteen wrote anything this week.</p></div>';
   var order = cs.map(function (c, i) { return i; }).sort(function (x, y) { var a = sc[x].score, b = sc[y].score; return (a == null) - (b == null) || (a || 0) - (b || 0); });
-  var M = [['protein', 'Meat a portion', 'meat taken out against the reference (pork 180 g, a chicken in 8 pieces) for the portions cooked: full at 90% or more, nothing at 60% or less'],
+  var M = [['protein', 'Protein a portion', 'pork, chicken and eggs taken out against the reference (pork 180 g, a chicken in 8 pieces, 1 egg) for the portions cooked: full at 90% or more, nothing at 60% or less'],
     ['left', 'Portions left', 'share of the portions cooked: full at 10% or less, nothing at 40% or more'],
     ['unacc', 'Not accounted', 'cooked − eaten − left, share of the portions cooked: full at 5% or less, nothing at 25% or more'],
     ['fridge', 'Weekly stock count', 'nothing missing: full; missing but maybe cooked on days without the food written: half; missing or not done: nothing'],
     ['data', 'Days complete', 'days with menu, quantities, portions and leftovers, out of the days over']];
   var shownCs = cs.filter(function (c, i) { return sc[i].score != null; });
-  var how = small('Each canteen gets up to 20 points for each of five measures, for the week shown. A measure without data is left out and the others are counted up to 100. A day with the meat at 70% of the reference or less, or with 30% or more of the portions left, or food missing in the stock count, or fewer than half of the days complete, keeps the score under 60. A day that loses 3 points or more keeps it under 80. All canteens: the mean of the scores, each weighed by the portions it served.') +
+  var how = small('Each canteen gets up to 20 points for each of five measures, for the week shown. A measure without data is left out and the others are counted up to 100. A day with the protein at 70% of the reference or less, or with 30% or more of the portions left, or food missing in the stock count, or fewer than half of the days complete, keeps the score under 60. A day that loses 3 points or more keeps it under 80. All canteens: the mean of the scores, each weighed by the portions it served.') +
     (shownCs.length ? card(table([['Measure']].concat(shownCs.map(function (c) { return [esc(shown(c.name)), 1]; })), M.map(function (m) {
       return ['<strong>' + m[1] + '</strong><br><span class="small muted">' + m[2] + '</span>'].concat(shownCs.map(function (c) { var v = sc[cs.indexOf(c)].parts[m[0]]; return v == null ? '–' : String(Math.round(20 * v)); }));
     }), null, { dense: true })) : '');
   return h2('Score of the week') + head + order.map(function (i) { return scoreCard(db, cs[i], sc[i]); }).join('') + fold('score', 'How the score is made', '', how);
+}
+/* beta 1.61 (Mauro, comment of 17/12 on the box of the canteens: "after this box put the graph like the overview, that histogram with the
+   meals per day, but weekly based"): the portions eaten on each day of the week shown, one row of bars for each canteen, each on its own
+   scale; the dashed line is the mean of its days counted this week; a bar opens its day */
+function weekChart(cs, accs) {
+  var rows = '';
+  cs.forEach(function (c, i) {
+    var a = accs[i], ds = a.days.filter(function (x) { return x.eaten != null; }); if (!ds.length) return;
+    var mean = ds.reduce(function (s2, x) { return s2 + x.eaten; }, 0) / ds.length, top = Math.max.apply(null, ds.map(function (x) { return x.eaten; })) * 1.15 || 1;
+    rows += '<div class="hmwd"><div class="hmwd__head">' + ovName(c) + '<span class="small muted">mean ' + nf(mean) + ' · ' + plural(ds.length, 'day', 'days') + '</span></div><div class="hmwd__bars ' + placeClass(c.id) + '" role="img" aria-label="' + esc(shown(c.name)) + ': ' + ds.map(function (x) { return WD3[eatWeekday(x.date)] + ' ' + nf(x.eaten); }).join(', ') + '">' +
+      '<i class="hmwd__mean" style="bottom:' + (20 + 74 * mean / top).toFixed(1) + 'px"></i>' +
+      a.days.map(function (x) { var w = WD3[eatWeekday(x.date)], v = x.eaten;
+        return '<a href="#" class="hmwd__col" data-a="ovDay" data-id="' + c.id + '" data-d="' + x.date + '" title="' + dayName(x.date) + (v != null ? ': ' + nf(v) + ' portions eaten' : ': not counted') + '"><span class="hmwd__v num">' + (v != null ? nf(v) : '') + '</span><i style="height:' + (v != null ? (100 * v / top).toFixed(1) : 0) + '%"></i><span class="hmwd__d">' + w.slice(0, 2) + '</span></a>'; }).join('') + '</div></div>';
+  });
+  if (!rows) return '';
+  return '<figure class="cyp-card hmchart" data-chart="week"><h3 class="hmchart__t label-caps">Portions eaten, day by day</h3>' + rows + '<figcaption class="small muted">Portions eaten each day of this week (counted, dinner and other places of the menu of the week, kitchen staff). Each canteen has its own scale. The dashed line is its mean this week. Tap a day to open it.</figcaption></figure>';
 }
 SCREENS.overview = function () {
   var db = view(), cs = canteens(db), wide = WIDE.matches, t = todayStr(), mon = S.week;
@@ -2511,7 +2561,7 @@ SCREENS.overview = function () {
   var fin = accs.map(function (a) { return doneDays(a, t); });
   accs.forEach(function (a, i) { var f = fin[i]; tot.eatenDays += f.days; tot.open += f.open; tot.plan += f.plan; tot.eatenPl += f.eatenPl; tot.past += a.past; tot.done += a.done; tot.miss += a.missing.length; tot.unacc += a.unacc; a.missing.forEach(function (m) { tot.missP += m.portions || 0; }); tot.notes += a.notes; if (a.fridge) tot.fridges = (tot.fridges || 0) + 1; });
   var notes = eatNotes(db, mon, eatAddDays(mon, 6)), gaps = eatNoteGaps(db);
-  var out = title('Overview') + weekBar() + scoreBlock(db, cs, mon, t);
+  var out = title('Weekly') + weekBar() + scoreBlock(db, cs, mon, t);
   inboxLoad(); if (inboxCount()) out += '<div data-inboxline>' + banner('', plural(inboxCount(), 'photo', 'photos') + ' of delivery notes to check.', 'status', btn('Open', 'data-a="go" data-to="deliveries"')) + '</div>';
   /* beta 1.39 (Mauro, 2/12: "Days complete inutile", "togli eaten against the menu", "sui box ci deve essere il rimando corrispondente",
      "short in the fridge: voglio il conteggio frighi della settimana e di quella passata, canteen per canteen"): the delivery notes open the
@@ -2531,7 +2581,7 @@ SCREENS.overview = function () {
   });
   out += h2('Canteens this week') + (wide ? card(table([['Canteen'], ['Verdict'], ['Days (Mon to Sun)'], ['Portions a day', 1], ['Not accounted', 1], ['Menu of the week'], ['Fridge']], rows, null, { go: go })) : cards) +
     helpFold(small('<i class="dg dg--done"></i> complete · <i class="dg dg--part"></i> part written · <i class="dg dg--none"></i> nothing written · <i class="dg dg--absent"></i> nobody there or not counted · <i class="dg dg--off"></i> Saturday or Sunday, no count. Portions a day: average of the days counted (counted + dinner and other places of the menu of the week), and against the menu of the week on the same days. ' + UNACC_TXT + ' In colour only above the margin: food short in the fridge over 10% of what passed through the store (20% when counted "about"), portions not accounted over 5% of the portions cooked.'), 'What the signs and numbers mean');
-  out += fold('general', 'All the weeks together', 'school days and holidays apart', generalCard(db, cs, t));
+  out += weekChart(cs, accs);
   var shortN = accs.filter(function (a) { return a.fridge && a.missing.length; }).length, frNot = accs.filter(function (a) { return !a.fridge; }).length;
   out += fold('fridge', 'Fridge count', shortN ? tag('warn', plural(shortN, 'canteen', 'canteens') + ' short') : (frNot ? plural(frNot, 'canteen', 'canteens') + ' not counted' : tag('ok', 'Counted')), fridgeCard(db, cs, mon, t, wide));
   /* what to check: the findings; then, in grey, what is not written yet */
@@ -3372,6 +3422,16 @@ A.saveAfter = function () {
   if (gv > 0) da.gv = Math.round(gv);
   saveEntry('dafter', '', da); saveDayNote(); setStepSkip('after', false); go('today');
 };
+A.noteVoidAsk = function (el) { S.f.voidAsk = el.getAttribute('data-no'); S.keepScroll = true; render(); };
+A.noteVoidNo = function () { S.f.voidAsk = ''; S.keepScroll = true; render(); };
+A.noteVoid = function (el) {
+  var db = view(), no = Number(el.getAttribute('data-no')), near = null;
+  /* the note before this number (else after) gives the place and the date of the cancelled one */
+  db.entries.forEach(function (e) { if (e.del || e.type !== 'note' || e.data.off) return; var d = Math.abs(Number(e.data.no) - no); if (!near || d < near.d || (d === near.d && Number(e.data.no) < no)) near = { d: d, e: e }; });
+  if (!near) return;
+  queueNote(near.e.centre, near.e.date, { no: String(no), q: {}, remark: 'Cancelled or torn in the booklet', recv: '', off: true });
+  S.f.voidAsk = ''; S.good = 'Note ' + no + ' marked as cancelled or torn.'; S.keepScroll = true; render();
+};
 function queueNote(centre, date, data) { queue({ kind: 'entry', e: { type: 'note', centre: centre, date: date, meal: '', data: data, by: S.sess.nid || '', byName: myName() || 'Overview', at: nowIso() } }); }
 A.noteNew = function () { S.noteNo = ''; go('note'); };
 A.noteOpen = function (el) { S.noteNo = el.getAttribute('data-no'); go('note'); };
@@ -3662,7 +3722,7 @@ SCREENS.home = function () {
   var db = view(), cs = canteens(db), t = todayStr();
   inboxLoad();
   var sum = eatSummary(db, cs.map(function (c) { return c.id; }), t);
-  var out = '<div class="pagehead"><h1 class="heading-2">Home</h1><span class="muted">' + dayName(t) + '</span></div>';
+  var out = '<div class="pagehead"><h1 class="heading-2">General</h1><span class="muted">' + dayName(t) + '</span></div>';
   /* beta 1.55: the school holidays (the term calendar of Zambia): fewer meals are normal, the means use the term days */
   var hol = eatHoliday(t);
   if (hol) out += banner('', '<b>' + esc(hol.name) + ' until ' + hmDay(hol.to) + '.</b> The special school and Nkwazi community school are closed. Some children of Minsundu are at home and few come to Mary Christine. Luigi and Nkwazi centre stay open. Fewer meals than on school days are normal. The numbers and the charts below show the holidays. The choice above the canteens shows the school days.');
@@ -3670,6 +3730,8 @@ SCREENS.home = function () {
   out += h2('The canteens') + hmSwitch() + homeBoard(db, cs, sum);
   var ch = chartWeekday(cs, sum) + chartLeft(cs, sum) + chartTraced(db, cs, sum);
   if (ch) out += h2('Charts') + '<div class="hmcharts">' + ch + '</div>';
+  /* beta 1.61 (Mauro, 17/12: "qui devo mettere general"; "mettiamo weekly?"): Home is General, Overview is Weekly; all the weeks together moved here */
+  out += fold('general', 'All the weeks together', 'school days and holidays apart', generalCard(db, cs, t));
   return out + '<div class="two">' + btn('This week, canteen by canteen', 'data-a="go" data-to="overview"', '', 'cal') + btn('Export all data in Excel', 'data-a="export"', '', 'down') + '</div>' +
     '<p class="small muted center">CYP EAT ' + EAT_VERSION + (S.lastSync ? ' · updated ' + new Date(S.lastSync).toTimeString().slice(0, 5) : '') + '</p>';
 };
