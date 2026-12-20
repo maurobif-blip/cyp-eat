@@ -1,6 +1,6 @@
 /* CYP EAT: the rules. The same text runs in the Google script (shared database), in the app (to show a change at once)
    and in the tests. Plain ES5 so it runs everywhere. */
-var EAT_VERSION = 'beta 1.60';
+var EAT_VERSION = 'beta 1.61';
 var EAT_MEALS = ['Breakfast', 'Lunch', 'Dinner'];
 /* the meals a centre can have now (20/11: breakfast is left out for now; old breakfast counts are still read) */
 var EAT_MEALS_ON = ['Lunch', 'Dinner'];
@@ -231,8 +231,10 @@ function eatPortionSize(db, centre, date, id) {
 var EAT_REF = { prk: 0.18 };
 function eatRefSize(db, id, date) {
   var it = eatItem(db, id); if (!it) return null;
-  if (it.portion > 0) return it.portion;
+  if (it.portion > 0 && id !== 'egg') return it.portion;
   if (id === 'chk') return 1 / eatChickenPieces(date);
+  /* beta 1.61 (Mauro, 20/12: "tra 1 uovo e 1 uovo e mezzo"): 1 egg a portion at least, in trays (the store unit) */
+  if (id === 'egg') return it.per > 0 ? (it.portion > 0 ? it.portion / it.per : 1 / it.per) : null;
   return EAT_REF[id] || null;
 }
 /* what the reference gives for the people of one day, from the foods of the menu of that day (q): pork alone, every portion has pork; chicken
@@ -642,7 +644,7 @@ function eatAccount(db, centre, monday, today) {
    generale basato su diversi indicatori. Chi guarda deve sapere esattamente qual è il problema"; the case: Minsundu, Thu 17/12, 350 portions
    cut from 39 kg of pork for about 150 people, 132 portions left). The score of a canteen for one week, 0 to 100, from five measures of 20
    points each. A measure without data is left out and the others count for 100.
-   - protein: on each day with pork or chicken, the portions the meat gives at the reference (pork 180 g, a chicken in 8 pieces) against
+   - protein: on each day with pork, chicken or eggs, the portions they give at the reference (pork 180 g, a chicken in 8 pieces, 1 egg) against
      the portions cooked. 90% or more: full; 60% or less: nothing.
    - left: the portions left at the end of the day, as a share of the portions cooked. 10% or less: full; 40% or more: nothing.
    - unacc: the portions cooked and neither eaten nor left, as a share of the portions cooked. 5% or less: full; 25% or more: nothing.
