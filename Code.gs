@@ -1,6 +1,6 @@
 /* CYP EAT: the rules. The same text runs in the Google script (shared database), in the app (to show a change at once)
    and in the tests. Plain ES5 so it runs everywhere. */
-var EAT_VERSION = 'beta 1.59';
+var EAT_VERSION = 'beta 1.60';
 var EAT_MEALS = ['Breakfast', 'Lunch', 'Dinner'];
 /* the meals a centre can have now (20/11: breakfast is left out for now; old breakfast counts are still read) */
 var EAT_MEALS_ON = ['Lunch', 'Dinner'];
@@ -637,6 +637,91 @@ function eatAccount(db, centre, monday, today) {
   out.unaccBig = eatUnaccBig(out.unacc, out.cooked);
   out.verdict = out.missing.length && out.sure ? 'danger' : (out.missing.length || out.unaccBig ? 'warn' : (!out.done && !out.part && !out.eatenDays && !out.fridge ? 'none' : (out.none || out.part ? 'part' : 'ok')));
   return out;
+}
+/* beta 1.60 (Mauro, 20/12: "l'overview è troppo tecnica, bisogna partire da qualcosa di più semplice: uno score per canteen e uno score
+   generale basato su diversi indicatori. Chi guarda deve sapere esattamente qual è il problema"; the case: Minsundu, Thu 17/12, 350 portions
+   cut from 39 kg of pork for about 150 people, 132 portions left). The score of a canteen for one week, 0 to 100, from five measures of 20
+   points each. A measure without data is left out and the others count for 100.
+   - protein: on each day with pork or chicken, the portions the meat gives at the reference (pork 180 g, a chicken in 8 pieces) against
+     the portions cooked. 90% or more: full; 60% or less: nothing.
+   - left: the portions left at the end of the day, as a share of the portions cooked. 10% or less: full; 40% or more: nothing.
+   - unacc: the portions cooked and neither eaten nor left, as a share of the portions cooked. 5% or less: full; 25% or more: nothing.
+   - fridge: the weekly stock count. Counted and nothing short: full; food short that the days not written can explain: half; food missing:
+     nothing; the week is over and nobody counted: nothing. A week still open and not counted is left out.
+   - data: the days complete (menu, quantities, portions, leftovers) out of the days over (weekend without data left out).
+   The day measures are the mean of the days. A day with the meat 70% of the reference or less, or 30% or more of the portions left, or food
+   missing in the fridge, or fewer than half of the days complete, keeps the score under 60, so a serious day is never hidden by a good week; a day that loses 3 points or more keeps it under 80.
+   problems: one line for each day with a measure under full, and the week ones, the most points lost first. */
+var EAT_SCORE = { protein: [0.6, 0.9, 0.7], left: [0.4, 0.1, 0.3], unacc: [0.25, 0.05] };
+function eatScoreLin(x, zero, full) { return zero < full ? Math.max(0, Math.min(1, (x - zero) / (full - zero))) : Math.max(0, Math.min(1, (zero - x) / (zero - full))); }
+function eatScore(db, centre, monday, today) {
+  var a = eatAccount(db, centre, monday, today), out = { centre: centre, score: null, eaten: 0, parts: {}, problems: [], acc: a };
+  var P = { protein: [], left: [], unacc: [] }, cap = 100, R = EAT_SCORE;
+  a.days.forEach(function (x) {
+    if (x.st === 'future' || x.st === 'off' || x.st === 'absent' || x.st === 'skip' || x.date > today) return;
+    var u = eatDayUse(db, centre, x.date); if (u.skipped) return;
+    var cooked = u.cookedP != null ? u.cookedP : (u.base != null && u.remained != null ? u.base + u.leftPortions : (u.base != null ? u.base : null));
+    var p = { date: x.date, cooked: cooked, cookedWritten: u.cookedP != null, why: u.cookedWhy || '', plan: x.plan, eaten: x.eaten, left: u.remained != null ? u.leftPortions : null, unacc: x.unacc, meat: [], lost: 0, level: 'warn' };
+    if (x.eaten != null) out.eaten += x.eaten;
+    /* the meat: what was taken out of the store (used + left), in portions at the reference */
+    var refP = 0, anyMeat = false;
+    for (var id in u.usedU) {
+      var size = eatRefSize(db, id, x.date); if (!(size > 0) || u.usedU[id] == null) continue;
+      var outQ = u.usedU[id] + ((u.leftU || {})[id] || 0); if (!(outQ > 0)) continue;
+      anyMeat = true; refP += outQ / size; p.meat.push({ id: id, out: Math.round(outQ * 100) / 100, size: size });
+    }
+    if (anyMeat && cooked > 0) {
+      var r = refP / cooked, s = eatScoreLin(r, R.protein[0], R.protein[1]); P.protein.push(s);
+      p.ratio = r; p.refP = Math.round(refP);
+      if (p.meat.length === 1) p.per = p.meat[0].out / cooked;
+      if (s < 1) { p.lost += 20 * (1 - s); p.protein = true; }
+      if (r <= R.protein[2]) { p.level = 'danger'; cap = Math.min(cap, 59); }
+    }
+    if (p.left != null && cooked > 0) {
+      var l = p.left / cooked, s2 = eatScoreLin(l, R.left[0], R.left[1]); P.left.push(s2); p.leftPct = l;
+      if (s2 < 1) { p.lost += 20 * (1 - s2); p.leftBad = true; }
+      if (l >= R.left[2]) { p.level = 'danger'; cap = Math.min(cap, 59); }
+    }
+    if (x.unacc != null && cooked > 0) {
+      var na = Math.abs(x.unacc) / cooked, s3 = eatScoreLin(na, R.unacc[0], R.unacc[1]); P.unacc.push(s3);
+      if (s3 < 1) { p.lost += 20 * (1 - s3); p.unaccBad = true; }
+    }
+    /* a day that loses less than 3 points is noise of the counts: in the score, not in the list */
+    if (p.lost >= 3 || p.level === 'danger') { out.problems.push(p); cap = Math.min(cap, p.level === 'danger' ? 59 : 79); }
+  });
+  var mean = function (l) { return l.length ? l.reduce(function (s, y) { return s + y; }, 0) / l.length : null; };
+  out.parts.protein = mean(P.protein); out.parts.left = mean(P.left); out.parts.unacc = mean(P.unacc);
+  /* the fridge */
+  if (a.fridge) {
+    var sure = a.missing.length && a.sure;
+    out.parts.fridge = sure ? 0 : (a.missing.length ? 0.5 : 1);
+    if (a.missing.length) { out.problems.push({ week: 'fridge', missing: a.missing, sure: !!a.sure, date: a.fridge, lost: 20 * (1 - out.parts.fridge), level: sure ? 'danger' : 'warn' }); cap = Math.min(cap, sure ? 59 : 79); }
+  } else if (a.ended) { out.parts.fridge = 0; out.problems.push({ week: 'nofridge', lost: 20, level: 'warn' }); cap = Math.min(cap, 79); }
+  /* the data */
+  if (a.past) {
+    out.parts.data = a.done / a.past;
+    if (a.done < a.past) {
+      var gaps = a.days.filter(function (x) { return (x.st === 'none' || x.st === 'part') && x.date < today; }).map(function (x) { return x.date; });
+      /* more than half of the days not complete: the week cannot be judged on the few days written */
+      if (gaps.length) { var half = out.parts.data < 0.5; out.problems.push({ week: 'data', days: gaps, done: a.done, past: a.past, lost: 20 * (1 - out.parts.data), level: half ? 'danger' : 'warn' }); cap = Math.min(cap, half ? 59 : 79); }
+    }
+  }
+  var got = 0, n = 0; for (var k in out.parts) if (out.parts[k] != null) { got += out.parts[k]; n++; }
+  if (!n || (!a.done && !a.part && !a.eatenDays && !a.fridge)) { out.score = null; out.problems = []; return out; }
+  out.score = Math.min(cap, Math.round(100 * got / n));
+  out.level = out.score >= 80 ? 'ok' : (out.score >= 60 ? 'warn' : 'danger');
+  out.problems.sort(function (x, y) { return (x.level === 'danger' ? 0 : 1) - (y.level === 'danger' ? 0 : 1) || y.lost - x.lost; });
+  return out;
+}
+/* the score of all the canteens: the mean of their scores, each weighed by the portions it served that week (a canteen with no portions counted
+   weighs as the smallest one); null when no canteen has a score */
+function eatScoreAll(list) {
+  var w = 0, s = 0, has = list.filter(function (x) { return x.score != null; });
+  if (!has.length) return null;
+  var min = Math.max(1, Math.min.apply(null, has.map(function (x) { return x.eaten || Infinity; }).concat([Infinity])) === Infinity ? 1 : Math.min.apply(null, has.map(function (x) { return x.eaten || Infinity; })));
+  has.forEach(function (x) { var k = x.eaten || min; w += k; s += k * x.score; });
+  var sc = Math.round(s / w);
+  return { score: sc, level: sc >= 80 ? 'ok' : (sc >= 60 ? 'warn' : 'danger'), n: has.length };
 }
 /* beta 1.50 (Mauro, 8/12: "overview più generale: come le canteen gestiscono gli avanzi, media di pasti al giorno e picchi, percentuale di utilizzo
    del cibo ordinato"): one canteen since its first count, all weeks together.
