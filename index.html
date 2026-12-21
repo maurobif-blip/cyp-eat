@@ -330,6 +330,65 @@ a.hmwd__col { text-decoration: none; color: inherit; }
 .pago { justify-content: flex-start; text-align: left; }
 .mck .cyp-banner { margin: 4px 0 12px; font-weight: 400; }
 .mck .cyp-banner b { font-weight: 700; }
+
+/* ===== beta 1.65: the look of CYP EDU 1.65 (look.js) ===== */
+/* one light bar: the logo without its box, the place after a thin line, quiet round buttons */
+.cyp-appbar{background:var(--surface);color:var(--ink);box-shadow:inset 0 -1px 0 var(--line);gap:var(--space-3)}
+.cyp-appbar__plate{background:transparent;padding:0;border-radius:0}
+.cyp-appbar__where{color:var(--ink);font:500 18px/24px var(--font-display);padding-left:var(--space-3);border-left:1px solid var(--line)}
+.cyp-appbar__action{color:var(--ink-muted);border-radius:50%;width:48px;height:48px;margin:0 -4px}
+.cyp-appbar__action:hover{background:var(--surface-soft);color:var(--ink)}
+.cyp-appbar__action .cyp-icon{width:22px;height:22px}
+.cyp-appbar :focus-visible,.cyp-nav a:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.eat-home{border-radius:8px}
+/* Saved for a moment after a save; Sending, Slow, Not sent and Offline stay */
+.cyp-appbar__sync{color:var(--ink-muted);font:600 13px/16px var(--font-text);padding:4px 8px;border-radius:999px}
+.cyp-appbar__sync .cyp-icon{width:16px;height:16px}
+.cyp-appbar__sync.lk-ok{opacity:0;pointer-events:none;width:0;padding:0;overflow:hidden;margin:0}
+.cyp-appbar__sync.lk-ok.lk-fresh{width:auto;padding:4px 8px;overflow:visible;color:var(--ok);animation:lkSaved 2.6s ease forwards}
+.cyp-appbar__sync.lk-send{color:var(--blue)}
+.cyp-appbar__sync.lk-err{color:var(--danger);background:var(--danger-soft)}
+.cyp-appbar__sync.lk-off{color:var(--warn);background:var(--warn-soft)}
+@keyframes lkSaved{0%{opacity:0}8%{opacity:1}70%{opacity:1}100%{opacity:0}}
+@media (prefers-reduced-motion:reduce){.cyp-appbar__sync.lk-ok.lk-fresh{animation:none;opacity:1}}
+/* the account menu on the initials */
+.hdme{position:relative;flex:none}
+.hdme > summary{list-style:none;cursor:pointer;width:44px;height:44px;border-radius:50%;display:grid;place-items:center;background:var(--blue);color:var(--on-dark);font:600 14px/1 var(--font-text);border:2px solid var(--surface);box-shadow:0 0 0 1px var(--line)}
+.hdme > summary::-webkit-details-marker{display:none}
+.hdme > summary .cyp-icon{width:20px;height:20px}
+.hdme > summary:hover{background:var(--navy)}
+.hdmein{position:absolute;right:0;top:calc(100% + 6px);z-index:40;min-width:260px;display:flex;flex-direction:column;gap:var(--space-1);padding:var(--space-4);background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:12px;box-shadow:0 8px 24px rgba(20,33,61,.16)}
+.hdmein b{font:600 15px/20px var(--font-text)}
+.hdmein small{font:400 13px/18px var(--font-text);color:var(--ink-muted)}
+.hdmein .lk-out{margin-top:var(--space-3);border-radius:999px;justify-content:center;gap:var(--space-2)}
+/* back and forward of a computer, left of the logo */
+.lk-hist{display:inline-flex;gap:2px;flex:none}
+.lk-arr{width:36px;height:36px;border:0;border-radius:50%;background:transparent;color:var(--ink-muted);display:grid;place-items:center;cursor:pointer;padding:0}
+.lk-arr:hover{background:var(--surface-soft);color:var(--ink)}
+.lk-arr .cyp-icon{width:20px;height:20px}
+/* the main menu of a computer: normal case, blue line under the page */
+.cyp-nav{background:var(--surface);border-bottom:1px solid var(--line);padding:0 var(--space-4)}
+.cyp-nav a{color:var(--ink-muted);font:500 15px/20px var(--font-display);text-transform:none;letter-spacing:0;min-height:48px;border-bottom:3px solid transparent}
+.cyp-nav a:hover{color:var(--ink);background:var(--surface-soft)}
+.cyp-nav a[aria-current]{color:var(--blue);font-weight:700;border-bottom-color:var(--blue)}
+/* the Back of a page: a small arrow left of the title */
+.lk-head{display:flex;align-items:center;gap:var(--space-2)}
+.lk-head .lk-title{flex:1 1 auto;min-width:0}
+.lk-head .lk-title > *{margin:0}
+.lk-head .place{flex:1 1 auto}
+.cyp-btn.pgback{flex:none;margin-left:-12px!important;width:48px;height:48px;min-height:48px;min-width:48px;padding:0;margin:0;border:0;border-radius:50%;background:transparent;color:var(--ink);display:grid;place-items:center;box-shadow:none}
+.cyp-btn.pgback:hover{background:var(--surface-band)}
+.cyp-btn.pgback .cyp-icon{width:24px;height:24px;margin:0}
+.lk-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+/* cards stand out from the page; one focus ring; boxes of text grow */
+.cyp-card{border-color:#c9d2e0;box-shadow:0 1px 2px rgba(20,33,61,.06)}
+textarea.cyp-input{resize:none}
+@media (max-width:520px){
+  .cyp-appbar{gap:var(--space-2);padding-left:calc(12px + env(safe-area-inset-left));padding-right:calc(12px + env(safe-area-inset-right))}
+  .cyp-appbar__where{font-size:16px;padding-left:var(--space-2)}
+  .hdmein{position:fixed;left:12px;right:12px;top:calc(var(--bar-height) + env(safe-area-inset-top));min-width:0}
+}
+@media print{.hdme,.lk-hist{display:none!important}}
 </style>
 </head>
 <body>
@@ -528,7 +587,7 @@ function sync() {
   var mine = S.queue.filter(qMine), c0 = (mine[0] && mine[0].qcred) || S.sess.cred, ops = [], sent = {};
   for (var qi = 0; qi < mine.length && ops.length < 40; qi++) { if ((mine[qi].qcred || S.sess.cred) !== c0) break; ops.push(mine[qi]); }
   ops.forEach(function (o) { sent[o.id] = 1; });
-  var full = S.fullNext;
+  var full = S.fullNext || (S.sess.mode === 'admin' && !KV.get('bin165')); /* beta 1.65: one full reading brings the old versions of the notes */
   /* beta 1.36: a request that never answers (weak network, Ndola 2/12) gives up after SYNC_MS; before, it left S.syncing on and nothing
      more was sent until the app was opened again. A change sent twice is harmless: each one has its id and its key */
   return post({ action: 'sync', mode: S.sess.mode, cred: c0, since: full || !S.server ? 0 : S.server.rev || 0, ops: ops }, window.SYNC_MS || 60000).then(function (res) {
@@ -557,6 +616,11 @@ function sync() {
       sv.comments = sv.comments || [];
       (res.comments || []).forEach(function (c) { if (cId[c.id] != null) sv.comments[cId[c.id]] = c; else sv.comments.push(c); });
     }
+    /* beta 1.65: the old versions of the delivery notes stay apart, for the bin of the removed notes (Restore) */
+    var bin = res.full ? [] : (sv.bin || []), bid = {}; bin.forEach(function (e, i) { bid[e.id] = i; });
+    sv.entries.forEach(function (e) { if (e.del && e.type === 'note' && e.data && !e.data.off) { if (bid[e.id] != null) bin[bid[e.id]] = e; else { bid[e.id] = bin.length; bin.push(e); } } });
+    sv.bin = bin.sort(function (a, b) { return String(b.saved || b.at) < String(a.saved || a.at) ? -1 : 1; }).slice(0, 100);
+    if (res.full) KV.set('bin165', 1);
     /* deleted copies are only needed to replace older ones: drop them on the phone */
     sv.entries = sv.entries.filter(function (e) { return !e.del; });
     sv.rev = res.rev; sv.settings = res.settings; sv.names = res.names; sv.centres = res.centres; sv.items = res.items; sv.empty = false;
@@ -748,15 +812,16 @@ function whereText() { var m = S.sess.mode; return m === 'admin' ? 'Overview' : 
 function topBar() {
   if (!S.sess) return '';
   /* beta 1.37: the photos waiting count too; a slow connection and an answer of the database that is not yes are said */
-  var wait = waitingCount(), st = !S.online ? ['wifioff', 'Offline'] : (S.syncErr && wait ? ['alert', 'Not sent'] : (wait ? ['sync', S.slowNet ? 'Slow' : 'Sending'] : ['okc', 'Saved']));
-  return '<header class="hdr"><div class="cyp-appbar cyp-appbar--fixed">' +
+  var wait = waitingCount(), st = !S.online ? ['wifioff', 'Offline', 'off'] : (S.syncErr && wait ? ['alert', 'Not sent', 'err'] : (wait ? ['sync', S.slowNet ? 'Slow' : 'Sending', 'send'] : ['okc', 'Saved', 'ok']));
+  /* beta 1.65 (the look of CYP EDU 1.65): a light bar, back and forward on a computer, the account menu on the initials */
+  return '<header class="hdr"><div class="cyp-appbar cyp-appbar--fixed">' + lookHist() +
     /* beta 1.29 (Mauro, 1/12: "quando premi sul logo in alto a sinistra devo ritornare in home"): the wordmark opens the first page of the access */
     '<button class="eat-home" data-a="home" aria-label="CYP EAT: back to the first page"><span class="cyp-appbar__plate"><img src="' + LOGO + '" alt="" width="133" height="28"></span></button><span class="cyp-appbar__where">' + esc(whereText()) + '</span>' +
     /* Comment: the only button of the bar, before the sync state, one tap from any page (AppBar, 24/11). More > Comment does the same */
     '<button class="cyp-appbar__action" data-a="comment" aria-label="Comment">' + ic('msg') + '</button>' +
-    /* beta 1.7 (comment of 26/11 from the overview): back to the page with the three accesses, top right; the More page is gone */
-    '<button class="cyp-appbar__action" data-a="switchAsk" aria-label="Change access: back to the first page">' + ic('logout') + '</button>' +
-    (S.cfg ? '<span class="cyp-appbar__sync" role="status">' + ic(st[0]) + '<span class="synct">' + st[1] + '</span></span>' : '') + '</div>' + (WIDE.matches && hasNav() ? navBar(true) : '') + '' +
+    (S.cfg ? '<span class="cyp-appbar__sync ' + lookSync(st[2]) + '" role="status">' + ic(st[0]) + '<span class="synct">' + st[1] + '</span></span>' : '') +
+    /* beta 1.7 (comment of 26/11): Change access, back to the page with the three accesses; since beta 1.65 in the menu of the initials */
+    lookMe() + '</div>' + (WIDE.matches && hasNav() ? navBar(true) : '') + '' +
     (S.cfg && !S.online ? banner('warn', 'No internet. Saved on this ' + deviceWord() + '. It sends when internet is back.' + (wait ? ' ' + wait + ' to send.' : '')) : '') +
     (S.cfg && S.online && S.syncErr && wait ? banner('danger', wait + ' not sent: the database answered "' + esc(S.syncErr) + '". The app tries again. If it stays, tell the office.') : '') + '</header>';
 }
@@ -775,7 +840,7 @@ function navItems() {
 function navOn() { var s = S.scr, m = S.sess.mode; if (m === 'admin' && S.oe) return NAV[s] === 'people' || NAV[s] === 'today' ? NAV[s] : 'ovday'; if (m === 'admin') return s === 'settings' || s === 'setsec' ? 'settings' : (s === 'home' || s === 'pantry' ? 'home' : 'overview'); if (m === 'delivery') return s === 'snap' ? 'snap' : 'deliver'; return NAV[s]; }
 function navBar(wide) {
   if (!navItems().length) return '';
-  var on = navOn(), links = navItems().map(function (x) { return '<a href="#" class="navi' + (wide ? ' label-caps' : '') + '" data-a="go" data-to="' + x[0] + '"' + (x[0] === on ? ' aria-current="page"' : '') + '>' + (wide ? '' : ic(x[2])) + x[1] + '</a>'; }).join('');
+  var on = navOn(), links = navItems().map(function (x) { return '<a href="#" class="navi" data-a="go" data-to="' + x[0] + '"' + (x[0] === on ? ' aria-current="page"' : '') + '>' + (wide ? '' : ic(x[2])) + x[1] + '</a>'; }).join('');
   return wide ? '<nav class="cyp-nav" aria-label="Main">' + links + '</nav>' : '<nav class="cyp-tabbar cyp-tabbar--fixed" aria-label="Main">' + links + '</nav>';
 }
 /* what went wrong or is missing (danger), and what was saved (ok) */
@@ -815,6 +880,7 @@ function render() {
   /* beta 1.41: Back and the place on one line, so the work of the page starts higher */
   var mn = app.querySelector('main'), pl = mn && mn.querySelector(':scope > p.place'), bk = mn && mn.querySelector(':scope > .bk');
   if (pl && bk && (pl.nextElementSibling === bk || bk.nextElementSibling === pl)) { var ph = document.createElement('div'); ph.className = 'pagehead'; mn.insertBefore(ph, pl.nextElementSibling === bk ? pl : bk); ph.appendChild(bk); ph.appendChild(pl); }
+  lookAfter(mn);
   if (!S.modal) { var af = app.querySelector('[data-focus]'); if (af) { try { af.focus({ preventScroll: true }); } catch (e) {} } }
 }
 /* new data from the database: do not redraw under someone who is typing */
@@ -1513,6 +1579,8 @@ SCREENS.deliveries = function () {
         : row('', 'No. ' + no, 'Not saved', btn('Cancelled or torn', 'data-a="noteVoidAsk" data-no="' + no + '"'));
     }).join('')));
   }
+  /* beta 1.65: the bin of the delivery notes, for the office: a note removed by mistake comes back as it was */
+  if (S.sess.mode === 'admin') out += trashCard(db);
   var any = false;
   places(db).forEach(function (c) {
     var ns = notes.filter(function (n) { return eatNoteHas(n, c.id); }); if (!ns.length) return; any = true;
@@ -1636,6 +1704,17 @@ SCREENS.endweek = countScreen;
 /* ---------- the week of one centre: stock at the start, deliveries, stock at the end ---------- */
 function lastLine(n) { var d = n.data.days; return d ? 'for ' + plural(d, 'day', 'days') + (d > 1 ? ', to ' + dayName(eatNoteUntil(n)) : '') : ''; }
 /* the week of one centre: the deliveries (saved by the deliveries person), the stock at the end of the week, the balance */
+
+function trashCard(db) {
+  var tr = eatNoteTrash(db, noteBin()); if (!tr.length) return '';
+  var rows = tr.slice(0, 20).map(function (t) {
+    var o = t.off, p = t.prev, when = dayName(String(o.saved || o.at).slice(0, 10)) + (o.byName ? ', ' + esc(o.byName) : '');
+    if (!p) return row('', 'No. ' + esc(t.no) + ' · ' + esc(centreName(o.centre)), (o.data.remark ? esc(o.data.remark) + ' · ' : '') + 'Marked on ' + when + '. If you find it in the booklet, save it as usual.');
+    return row('', 'No. ' + esc(t.no) + ' · ' + esc(centreName(p.centre)) + ' · ' + dayName(p.date), esc(noteItems(db, p.data.q || {})) + ' · Removed on ' + when, btn('Restore', 'data-a="noteBack" data-no="' + esc(t.no) + '"'));
+  }).join('');
+  return fold('trash', 'Removed notes', plural(tr.length, 'note', 'notes'), card('<p class="small muted">A note removed by mistake: tap Restore and it comes back with its food, its place and its day.</p>' + list(rows)), true);
+}
+function noteBin() { return (S.server && S.server.bin) || []; }
 SCREENS.week = function () {
   var db = view(), c = S.sess.centre, mon = S.week, sun = eatAddDays(mon, 6), t = todayStr(), past = sun < t;
   var ew = eatWeekCount(db, c, mon, 'endweek'), notes = eatNotes(db, mon, sun, c);
@@ -3516,6 +3595,14 @@ A.noteOffDo = function () {
   if (old) queueNote(old.centre, old.date, { no: old.data.no, q: old.data.q, days: old.data.days, remark: old.data.remark, recv: old.data.recv, off: true });
   var no = S.f.orig; if (S.sess.mode === 'delivery') { S.dv = { step: 'start' }; go('deliver'); } else go('deliveries'); S.good = 'Note ' + no + ' removed.'; render();
 };
+/* beta 1.65: Restore in the bin of the removed notes (trashCard, j.js) */
+A.noteBack = function (el) {
+  var no = el.getAttribute('data-no'), t = eatNoteTrash(view(), noteBin()).filter(function (x) { return String(x.no) === String(no); })[0];
+  if (!t || !t.prev) return;
+  var d = JSON.parse(JSON.stringify(t.prev.data)); delete d.off;
+  queueNote(t.prev.centre, t.prev.date, d);
+  S.good = 'Note ' + no + ' restored.'; S.keepScroll = true; render();
+};
 A.countWhen = function (el) { S.f.when = el.getAttribute('data-w'); S.keepScroll = true; render(); };
 A.saveCount = function () {
   var db = view(), f = S.f, miss = db.items.filter(function (it) { return it.stock && !f.nc[it.id] && eatNum(f.q[it.id]) == null && !eatNum(f.q['x_' + it.id]); }).map(function (it) { return it.name; });
@@ -3974,6 +4061,64 @@ A.copyLink = function () {
 /* the comments still to do: listed and copied; a comment marked done leaves the list (it stays in the database and in the export) */
 function openComments(db) { return (db.comments || []).filter(function (c) { return !c.done; }).sort(function (a, b) { return a.at < b.at ? 1 : -1; }); }
 function commentLine(c) { return (c.byName || '') + ' · ' + c.screen + ' · ' + localTime(c.at); }
+/* ================= beta 1.65: the look of CYP EDU 1.65 (Mauro, 21/12: "is this aesthetic also available for cyp fin? and cyp eat?" "yes please")
+   One light bar; the account menu on the initials (name, place, version, Change access); "Saved" in sight for a moment after a save,
+   Sending, Slow, Not sent and Offline stay; on a computer a small Back arrow left of the logo; the Back of a page is a
+   small arrow left of the title; the main menu of a computer in normal case. Written in our sources, no outside service. ================= */
+var LOOK = { saved: 0, lastK: '', t: 0, me: false };
+/* the word of the bar: k is ok, send, err or off. "Saved" shows about 2.6 s after the last change is sent */
+function lookSync(k) {
+  if (typeof LOOK === 'undefined' || !LOOK) return '';
+  var now = Date.now();
+  if (k === 'ok' && (LOOK.lastK === 'send' || LOOK.lastK === 'err')) LOOK.saved = now;
+  LOOK.lastK = k;
+  var age = now - LOOK.saved, fresh = k === 'ok' && LOOK.saved && age < 2600;
+  /* the word leaves by a timer too: under reduced motion nothing fades */
+  if (fresh) { clearTimeout(LOOK.t); LOOK.t = setTimeout(function () { var c = document.querySelector('.cyp-appbar__sync'); if (c) c.classList.remove('lk-fresh'); }, 2650 - age); }
+  return 'lk-' + k + (fresh ? ' lk-fresh' : '');
+}
+/* the initials of who is signed in; an access without a name has its icon */
+function lookInitials() {
+  var n = String((S.sess && S.sess.name) || '').trim(); if (!n || (S.sess && S.sess.mode === 'delivery')) return '';
+  var w = n.split(/\s+/).filter(Boolean); return ((w[0] || '').charAt(0) + (w.length > 1 ? w[w.length - 1].charAt(0) : (w[0] || '').charAt(1))).toUpperCase();
+}
+function lookAccess() { var m = S.sess.mode; return m === 'admin' ? 'Overview' : (m === 'delivery' ? 'Deliveries' : 'Enter data'); }
+function lookMe() {
+  if (typeof LOOK === 'undefined' || !LOOK) return '';
+  var ini = lookInitials(), who = S.sess.mode === 'entry' && S.sess.name ? S.sess.name : lookAccess();
+  var where = S.sess.mode === 'entry' && S.sess.centre ? lookAccess() + ' · ' + centreName(S.sess.centre) : (S.sess.mode === 'entry' ? 'Enter data' : 'CYP EAT');
+  return '<details class="hdme"' + (LOOK.me ? ' open' : '') + '><summary class="lk-av" aria-label="' + esc(who) + ': account menu" title="' + esc(who) + '">' + (ini ? esc(ini) : ic(S.sess.mode === 'delivery' ? 'truck' : 'user')) + '</summary>' +
+    '<div class="hdmein"><b>' + esc(who) + '</b><small>' + esc(where) + '</small><small class="lk-ver">CYP EAT ' + EAT_VERSION + '</small>' +
+    '<button class="cyp-btn lk-out" data-a="switchAsk">' + ic('logout') + 'Change access</button></div></details>';
+}
+/* Back of the browser, on a computer, left of the logo (CYP EDU has Forward too: here the pages keep their own history, S.hist, which
+   has no forward, so only Back, the same as the Back of the page) */
+function lookHist() { return WIDE.matches && S.sess && backTarget && backTarget() ? '<span class="lk-hist"><button class="lk-arr" data-a="histBack" aria-label="Back" title="Back">' + ic('back') + '</button></span>' : ''; }
+/* after each drawing: the Back of the page becomes a small arrow left of the first title or of the place */
+function lookAfter(mn) {
+  if (!mn) return;
+  var bk = mn.querySelector(':scope > .bk, :scope > .pagehead > .bk'); if (!bk || bk.classList.contains('pgback')) return;
+  var label = bk.textContent.trim();
+  bk.classList.add('pgback'); bk.setAttribute('aria-label', label === 'Back' ? 'Back' : 'Back to ' + label); bk.title = bk.getAttribute('aria-label');
+  bk.innerHTML = ic('back') + '<span class="lk-sr">' + esc(label) + '</span>';
+  var ph = bk.parentElement.classList.contains('pagehead') ? bk.parentElement : null;
+  if (ph) { ph.classList.add('lk-head'); return; }
+  /* the title that follows the Back: the first heading or place among the next lines */
+  var n = bk.nextElementSibling, k = 0, h = null;
+  while (n && k < 3 && !h) { if (n.matches('h1, p.place')) h = n; else if (!n.matches('p.label-caps')) break; n = n.nextElementSibling; k++; }
+  var row = document.createElement('div'); row.className = 'pagehead lk-head'; mn.insertBefore(row, bk);
+  row.appendChild(bk);
+  if (h) { var caps = h.previousElementSibling && h.previousElementSibling !== bk && h.previousElementSibling.matches('p.label-caps') ? h.previousElementSibling : null; var box = document.createElement('div'); box.className = 'lk-title'; if (caps) box.appendChild(caps); box.appendChild(h); row.appendChild(box); }
+}
+/* the account menu closes on a tap outside, after a choice, and with Escape */
+document.addEventListener('click', function (e) {
+  var d = document.querySelector('details.hdme[open]'); if (!d) return;
+  if (!d.contains(e.target) || e.target.closest('.hdmein .cyp-btn')) { LOOK.me = false; setTimeout(function () { d.removeAttribute('open'); }, 0); }
+}, true);
+document.addEventListener('toggle', function (e) { if (e.target && e.target.classList && e.target.classList.contains('hdme')) LOOK.me = e.target.open; }, true);
+document.addEventListener('keydown', function (e) { if (e.key !== 'Escape') return; var d = document.querySelector('details.hdme[open]'); if (!d) return; LOOK.me = false; d.removeAttribute('open'); var s = d.querySelector('summary'); if (s) s.focus(); });
+/* a box of text grows with what is written */
+document.addEventListener('input', function (e) { var t = e.target; if (t && t.tagName === 'TEXTAREA') { t.style.height = 'auto'; t.style.height = Math.max(t.scrollHeight + 2, 88) + 'px'; } });
 function commentsCard(db) {
   var open = openComments(db), done = (db.comments || []).length - open.length;
   var all = (S.showDone ? (db.comments || []).slice().sort(function (a, b) { return a.at < b.at ? 1 : -1; }) : open);
