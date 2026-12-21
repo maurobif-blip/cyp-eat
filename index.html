@@ -487,9 +487,22 @@ function readLink() {
   try { history.replaceState(null, '', location.pathname + (S.cfg && !isStandalone() ? '?db=' + linkCode(S.cfg) : '')); } catch (e) {}
   setManifest();
 }
-function post(req, ms, cfg) {
+/* beta 1.64 (Mauro, 21/12: the database moves to the Google account of the Cicetekelo, admin@cicetekelo.org): the old script answers
+   "moved" with the address of the new one. The phone keeps the old address in its link (the changes waiting keep their link, the
+   home screen keeps its icon) and sends to the new one from then on (eat-moved: old address -> new). Nothing to install again. */
+var MOVE_OK = /^https:\/\/script\.google\.com\/(macros|a\/macros\/[A-Za-z0-9.-]+)\/s\/[A-Za-z0-9_-]+\/exec$/;
+function urlOf(u) { var m = KV.get('moved', {}), i = 0; while (m[u] && i++ < 5) u = m[u]; return u; }
+function moveOk(u) { return MOVE_OK.test(String(u || '')) || (window.EAT_TEST_MOVE && /^http:\/\/(localhost|127\.0\.0\.1):\d+\/[A-Za-z0-9_\/-]*$/.test(String(u || ''))); }
+function post(req, ms, cfg, again) {
   cfg = cfg || S.cfg; req.key = cfg.key;
-  var p = fetch(cfg.url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(req), redirect: 'follow' }).then(function (r) { return r.json(); });
+  var to = urlOf(cfg.url);
+  var p = fetch(to, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(req), redirect: 'follow' }).then(function (r) { return r.json(); }).then(function (res) {
+    if (res && !res.ok && res.error === 'moved' && moveOk(res.url) && res.url !== to && !again) {
+      var m = KV.get('moved', {}); m[to] = res.url; KV.set('moved', m);
+      return post(req, null, cfg, true);
+    }
+    return res;
+  });
   if (!ms) return p;
   return Promise.race([p, new Promise(function (ok, no) { setTimeout(function () { no(new Error('timeout')); }, ms); })]);
 }
@@ -524,6 +537,8 @@ function sync() {
       /* the PIN those changes were made with is not valid any more: they go once more with the PIN of now (one try, no lock) */
       if (res && res.error === 'pin' && c0 !== S.sess.cred) { qFresh(); S.queue.forEach(function (o) { if (sent[o.id]) o.qcred = S.sess.cred; }); KV.set('queue', S.queue); setTimeout(sync, 200); return; }
       if (res && (res.error === 'pin' || res.error === 'empty')) { signOut('The PIN has changed, so sign in again.'); }
+      /* beta 1.64: the new database is being filled during a move (a few minutes): the changes wait on the phone and go then */
+      else if (res && res.error === 'busy') { S.syncErr = ''; setTimeout(sync, 15000); }
       else if (res && res.error === 'locked') S.notice = 'Too many wrong PINs, so wait one minute before trying again.';
       /* beta 1.37: any other answer of the database is said, not left as "Sending" for ever */
       else S.syncErr = (res && res.error) || 'no answer';
