@@ -389,6 +389,9 @@ textarea.cyp-input{resize:none}
   .hdmein{position:fixed;left:12px;right:12px;top:calc(var(--bar-height) + env(safe-area-inset-top));min-width:0}
 }
 @media print{.hdme,.lk-hist{display:none!important}}
+/* beta 1.66: the lines of the other things of a donation */
+.giftline { display: grid; gap: 8px; padding-top: 12px; border-top: 1px solid var(--line); }
+.giftline:first-of-type { border-top: 0; padding-top: 0; }
 </style>
 </head>
 <body>
@@ -496,6 +499,7 @@ var IC = {
   pen: '<path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/><path d="m15 5 4 4"/>',
   truck: '<path d="M14 18V6a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v11a1 1 0 0 0 1 1h2"/><path d="M15 18H9"/><path d="M19 18h2a1 1 0 0 0 1-1v-3.65a1 1 0 0 0-.22-.624l-3.48-4.35A1 1 0 0 0 17.52 8H14"/><circle cx="17" cy="18" r="2"/><circle cx="7" cy="18" r="2"/>',
   scale: '<path d="m16 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z"/><path d="m2 16 3-8 3 8c-.87.65-1.92 1-3 1s-2.13-.35-3-1Z"/><path d="M7 21h10"/><path d="M12 3v18"/><path d="M3 7h2c2 0 5-1 7-2 2 1 5 2 7 2h2"/>',
+  gift: '<rect x="3" y="8" width="18" height="4" rx="1"/><path d="M12 8v13"/><path d="M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7"/><path d="M7.5 8a2.5 2.5 0 0 1 0-5A4.8 8 0 0 1 12 8a4.8 8 0 0 1 4.5-5 2.5 2.5 0 0 1 0 5"/>',
   box: '<path d="m7.5 4.27 9 5.15"/><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/>',
   clip: '<rect width="8" height="4" x="8" y="2" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M12 11h4"/><path d="M12 16h4"/><path d="M8 11h.01"/><path d="M8 16h.01"/>',
   check: '<path d="M20 6 9 17l-5-5"/>', x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>', back: '<path d="m15 18-6-6 6-6"/>', next: '<path d="m9 18 6-6-6-6"/>',
@@ -1566,7 +1570,7 @@ function gapsText(gaps) { return gaps.map(function (g) { return g.from === g.to 
 SCREENS.deliveries = function () {
   var db = view(), mon = S.week, notes = eatNotes(db, mon, eatAddDays(mon, 6)), gaps = eatNoteGaps(db);
   var out = (S.sess.mode === 'admin' ? backBtn('overview', 'Weekly') : weekLink()) + title('Delivery notes') + '<p class="muted">Copy the delivery notes of Self Reliance once a week, one by one.</p>' + weekBar() +
-    btn('Add a delivery note', 'data-a="noteNew"', 'primary block') + inboxCard();
+    '<div class="two">' + btn('Add a delivery note', 'data-a="noteNew"', 'primary') + btn('Record a donation', 'data-a="giftNew"', '', 'gift') + '</div>' + inboxCard();
   /* beta 1.47 (Mauro, 7/12: "quelle che mi segnali come mancanti non le capisco") */
   if (gaps.length) out += banner('danger', 'Missing notes: ' + gapsText(gaps) + '. The notes before and after these numbers are saved. Find these in the booklet and save them, or ask for a photo.' + (S.sess.mode === 'admin' ? ' A note cancelled or torn in the booklet: mark it below.' : ' Write a torn or cancelled note in a comment.'));
   /* beta 1.61 (Mauro, comment of 18/12: "dammi possibilità di addressare questa cosa: era una bolla cancellata"): the office marks a missing
@@ -1580,15 +1584,16 @@ SCREENS.deliveries = function () {
     }).join('')));
   }
   /* beta 1.65: the bin of the delivery notes, for the office: a note removed by mistake comes back as it was */
-  if (S.sess.mode === 'admin') out += trashCard(db);
+  if (S.sess.mode === 'admin') out += giftsCard(db) + trashCard(db);
   var any = false;
   places(db).forEach(function (c) {
     var ns = notes.filter(function (n) { return eatNoteHas(n, c.id); }); if (!ns.length) return; any = true;
     var tot = {}; ns.forEach(function (n) { var nq = eatNoteQ(n, c.id); for (var k in nq) tot[k] = (tot[k] || 0) + nq[k]; });
     out += h2(esc(shown(c.name))) + list(ns.map(function (n) {
+      if (eatIsGift(n)) return giftRow(db, n, c.id);
       return linkRow('truck', 'No. ' + esc(n.data.no) + ' · ' + dayName(n.date), esc(noteItems(db, eatNoteQ(n, c.id))) + (n.centre === c.id ? (n.data.parts ? ' · and ' + esc(partsText(db, n.data.parts)) : '') + (lastLine(n) ? ' · ' + esc(lastLine(n)) : '') + (n.data.remark ? ' · ' + esc(n.data.remark) : '') : ' · part of the note for ' + esc(centreName(n.centre))),
         'data-a="noteOpen" data-no="' + esc(n.data.no) + '"'); }).join('') +
-      row('', 'Week', esc(noteItems(db, tot))));
+      (noteItems(db, tot) ? row('', 'Week', esc(noteItems(db, tot))) : ''));
   });
   if (!any) out += '<p class="muted">No delivery notes saved for this week.</p>';
   return out;
@@ -1709,6 +1714,8 @@ function trashCard(db) {
   var tr = eatNoteTrash(db, noteBin()); if (!tr.length) return '';
   var rows = tr.slice(0, 20).map(function (t) {
     var o = t.off, p = t.prev, when = dayName(String(o.saved || o.at).slice(0, 10)) + (o.byName ? ', ' + esc(o.byName) : '');
+    if (t.gift != null) { var gw = 'Donation · ' + esc(t.gift) + ' · ' + esc(centreName((p || o).centre)) + ' · ' + dayName((p || o).date);
+      return p ? row('', gw, esc(giftWhat(db, p, '')) + ' · Removed on ' + when, btn('Restore', 'data-a="noteBack" data-g="' + esc(t.gid) + '"')) : row('', gw, 'Removed on ' + when); }
     if (!p) return row('', 'No. ' + esc(t.no) + ' · ' + esc(centreName(o.centre)), (o.data.remark ? esc(o.data.remark) + ' · ' : '') + 'Marked on ' + when + '. If you find it in the booklet, save it as usual.');
     return row('', 'No. ' + esc(t.no) + ' · ' + esc(centreName(p.centre)) + ' · ' + dayName(p.date), esc(noteItems(db, p.data.q || {})) + ' · Removed on ' + when, btn('Restore', 'data-a="noteBack" data-no="' + esc(t.no) + '"'));
   }).join('');
@@ -1727,6 +1734,7 @@ SCREENS.week = function () {
     stepRow('3', 'Stock in the fridge', ew ? 'Counted ' + dayName(ew.date) : 'Once a week, always on the same day: what is in the store and in the fridge', 'endweek', ew ? 'ok' : (past ? 'no' : 'todo')));
   /* beta 1.46: on a phone the notes of the week and the balance are closed under their title; the three steps stay first */
   var nl = notes.length ? list(notes.map(function (n) {
+    if (eatIsGift(n)) return row('', 'Donation · ' + esc(n.data.gift) + ' · ' + dayName(n.date), esc(giftWhat(db, n, c)));
     return row('', 'No. ' + esc(n.data.no) + ' · ' + dayName(n.date), esc(noteItems(db, eatNoteQ(n, c))) + (n.centre === c && n.data.parts ? ' · On the same note: ' + esc(partsText(db, n.data.parts)) : (n.centre !== c ? ' · Part of the note for ' + esc(centreName(n.centre)) : ''))); }).join('') +
     row('', 'Week', esc(noteItems(db, tot)))) : '<p class="muted">No delivery for ' + esc(centreName(c)) + ' this week yet.</p>';
   out += phoneFold('notes', 'Delivery notes of the week', notes.length ? plural(notes.length, 'note', 'notes') : 'none', nl);
@@ -1794,6 +1802,7 @@ SCREENS.deliver = function () {
   var db = view(), v = S.dv || { step: 'start' }, t = todayStr();
   var mine = eatNotes(db, t, t).filter(function (n) { return n.byName === 'Deliveries'; });
   var today = mine.length ? h2('Saved today') + list(mine.map(function (n) {
+    if (eatIsGift(n)) return giftRow(db, n, '');
     return linkRow('truck', 'No. ' + esc(n.data.no) + ' · ' + esc(centreName(n.centre)), esc(noteItems(db, eatNoteQ(n, n.centre))) + (n.data.photo ? '' : ' · written by hand'),
       'data-a="dvOpen" data-no="' + esc(n.data.no) + '"'); }).join('')) + small('Tap a note to correct it.') : '';
   var photo = v.img ? '<img class="photo" src="' + v.img + '" alt="The photo of the delivery note">' : '';
@@ -1812,7 +1821,7 @@ SCREENS.deliver = function () {
     inboxCard() + camButton('Take a photo of the next delivery note', true) + today;
   if (v.step === 'error') return title(esc(v.title)) + photo + banner('danger', esc(v.msg), 'alert') +
     (v.retry ? btn('Try again', 'data-a="dvRetry"', 'primary block') : '') + camButton('Take the photo again', !v.retry) + today;
-  return title('Delivery notes') + '<p>Take a photo of each delivery note, flat and whole. Or write the note by hand.</p>' + camButton('Take a photo of the delivery note', true) + inboxCard() + (OUT.list.length ? '<div class="snap-info">' + outState() + '</div>' : '') + today;
+  return title('Delivery notes') + '<p>Take a photo of each delivery note, flat and whole. Or write the note by hand.</p>' + camButton('Take a photo of the delivery note', true) + btn('Record a donation', 'data-a="giftNew"', 'block', 'gift') + inboxCard() + (OUT.list.length ? '<div class="snap-info">' + outState() + '</div>' : '') + today;
 };
 /* ===== the plan of the week (beta 1.3): the paper each kitchen writes for the week, with the people of each meal, the other places it cooks for,
    and the food of each day. Every number changes from week to week. A photo read by the photo reader fills the form; the form can also be written by hand.
@@ -2742,6 +2751,7 @@ SCREENS.overview = function () {
 function enter(scr) {
   if (!S.sess) return;
   if (scr === 'plan') { planInit(); return; }
+  if (scr === 'gift') { giftInit(); return; }
   var db = view(), c = S.sess.centre, d = S.date, m = S.meal, e;
   if (scr === 'people') {
     var dr = KV.get('draft', {})[draftKey()];
@@ -2913,7 +2923,8 @@ SCREENS.snap = function () {
     '<div class="snap-info" id="snapinfo">' + outState() + '</div>' +
     (isStandalone() ? '' : (S.installEvt ? btn('Put CYP EAT on this phone', 'data-a="install"', 'block', 'phone') : btn('Put CYP EAT on this phone', 'data-a="installOpen"', 'block', 'phone'))) +
     /* beta 1.27 (Mauro, 1/12): the notes saved today (to see or correct one, and the photos to check), at the bottom, well apart from the two choices */
-    '<div class="snap-more">' + btn('Notes saved today', 'data-a="go" data-to="deliver"', 'block', 'truck') + '</div></div>';
+    /* beta 1.66: a donation (bread, breakfast meal) is written here too, apart from the photo of the notes */
+    '<div class="snap-more">' + btn('Notes saved today', 'data-a="go" data-to="deliver"', 'block', 'truck') + btn('Record a donation', 'data-a="giftNew"', 'block', 'gift') + '</div></div>';
 };
 A.snap = function (el) {
   var f = el.files && el.files[0]; S.camOpen = 0; if (!f) { if (S.scr === 'snap') render(); return; }
@@ -2963,7 +2974,7 @@ document.addEventListener('pointerdown', pressSignal, { passive: true });
 /* the camera of an old phone takes a few seconds to open: the button says so at once and takes no second tap meanwhile. It comes back
    when the picture arrives, when the person comes back without a picture, or after 20 seconds */
 S.camOpen = 0;
-function camReset() { if (!S.camOpen) return; S.camOpen = 0; if (S.scr === 'snap' && !S.snapBusy) { S.keepScroll = true; render(); } }
+function camReset() { if (!S.camOpen) return; S.camOpen = 0; if ((S.scr === 'snap' && !S.snapBusy) || S.scr === 'gift') { S.keepScroll = true; render(); } }
 document.addEventListener('click', function (ev) {
   var l = ev.target && ev.target.closest ? ev.target.closest('label[for="cam"]') : null; if (!l) return;
   if (S.camOpen && Date.now() - S.camOpen < 20000) { ev.preventDefault(); return; }
@@ -3532,7 +3543,7 @@ A.noteVoidNo = function () { S.f.voidAsk = ''; S.keepScroll = true; render(); };
 A.noteVoid = function (el) {
   var db = view(), no = Number(el.getAttribute('data-no')), near = null;
   /* the note before this number (else after) gives the place and the date of the cancelled one */
-  db.entries.forEach(function (e) { if (e.del || e.type !== 'note' || e.data.off) return; var d = Math.abs(Number(e.data.no) - no); if (!near || d < near.d || (d === near.d && Number(e.data.no) < no)) near = { d: d, e: e }; });
+  db.entries.forEach(function (e) { if (e.del || e.type !== 'note' || e.data.off || eatIsGift(e)) return; var d = Math.abs(Number(e.data.no) - no); if (!near || d < near.d || (d === near.d && Number(e.data.no) < no)) near = { d: d, e: e }; });
   if (!near) return;
   queueNote(near.e.centre, near.e.date, { no: String(no), q: {}, remark: 'Cancelled or torn in the booklet', recv: '', off: true });
   S.f.voidAsk = ''; S.good = 'Note ' + no + ' marked as cancelled or torn.'; S.keepScroll = true; render();
@@ -3597,11 +3608,11 @@ A.noteOffDo = function () {
 };
 /* beta 1.65: Restore in the bin of the removed notes (trashCard, j.js) */
 A.noteBack = function (el) {
-  var no = el.getAttribute('data-no'), t = eatNoteTrash(view(), noteBin()).filter(function (x) { return String(x.no) === String(no); })[0];
+  var no = el.getAttribute('data-no'), gid = el.getAttribute('data-g'), t = eatNoteTrash(view(), noteBin()).filter(function (x) { return gid ? x.gid === gid : (x.gift == null && String(x.no) === String(no)); })[0];
   if (!t || !t.prev) return;
   var d = JSON.parse(JSON.stringify(t.prev.data)); delete d.off;
   queueNote(t.prev.centre, t.prev.date, d);
-  S.good = 'Note ' + no + ' restored.'; S.keepScroll = true; render();
+  S.good = gid ? 'Donation restored: ' + d.gift + '.' : 'Note ' + no + ' restored.'; S.keepScroll = true; render();
 };
 A.countWhen = function (el) { S.f.when = el.getAttribute('data-w'); S.keepScroll = true; render(); };
 A.saveCount = function () {
@@ -3939,6 +3950,124 @@ A.paSave = function () {
   S.f = {}; paInit('view'); S.pa.saved = true; S.notice = ''; okSignal(); window.scrollTo(0, 0); render();
 };
 A.paOpen = function () { S.f = {}; paInit('view'); go('pantry'); };
+/* ===== beta 1.66: donations (Mauro, 21/12: bread and breakfast meal given to a canteen, "per essere accountable"). Written by the office
+   and by the Deliveries access (Mauro's choice, 21/12). A donation is a note with no number of the booklet (eatIsGift in core.js):
+   the foods of the app count in the food of the canteen; the other things are kept as written. ===== */
+function giftOtherRows(f) {
+  return (f.other || []).map(function (o, i) {
+    return '<div class="giftline" role="group" aria-label="' + L('Thing') + ' ' + (i + 1) + '">' +
+      field(L('What'), 'go' + i + 'n', '<input id="go' + i + 'n" class="cyp-input" type="text" autocomplete="off" data-go="' + i + '|name" value="' + esc(o.name || '') + '">') +
+      '<div class="two">' + field(L('How many'), 'go' + i + 'q', '<input id="go' + i + 'q" class="cyp-input num" type="text" inputmode="decimal" autocomplete="off" data-go="' + i + '|n" value="' + esc(o.n == null ? '' : String(o.n)) + '">') +
+      field(L('Unit'), 'go' + i + 'u', '<input id="go' + i + 'u" class="cyp-input" type="text" autocomplete="off" data-go="' + i + '|unit" value="' + esc(o.unit || '') + '">', L('bags, kg, loaves…')) + '</div>' +
+      (f.other.length > 1 ? btn(L('Remove this line'), 'data-a="giftLineOff" data-i="' + i + '"') : '') + '</div>';
+  }).join('');
+}
+SCREENS.gift = function () {
+  var db = view(), f = S.f, t = todayStr(), dl = S.sess.mode === 'delivery', pl = places(db), stock = db.items.filter(function (it) { return it.stock; });
+  var photo = f.photoBusy ? '<p role="status">' + ic('sync') + L('Sending the photo…') + '</p>'
+    : (f.photo ? '<p>' + tag('ok', L('Photo saved')) + ' <a class="cyp-btn" target="_blank" rel="noopener" href="https://drive.google.com/file/d/' + esc(f.photo) + '/view">' + ic('camera') + L('See the photo') + '</a></p>' : '') +
+      (f.photoErr ? banner('warn', esc(f.photoErr)) : '');
+  return (dl ? backBtn(S.giftFrom === 'deliver' ? 'deliver' : 'snap', L('Back')) : backBtn('deliveries', L('Delivery notes'))) +
+    title(f.orig ? L('Donation') : L('New donation')) +
+    '<p class="muted">' + L('Food or things given to a canteen, not bought. It stays written, with who gave it and who received it.') + '</p>' +
+    card(field(L('Given by'), 'ggv', '<input id="ggv" class="cyp-input" type="text" autocomplete="off" data-f="gift" value="' + esc(f.gift) + '"' + (f.orig ? '' : ' data-focus') + '>', L('A person, a shop, a parish…')) +
+      field(L('Day it arrived'), 'gdt', '<input id="gdt" class="cyp-input" type="date" max="' + t + '" data-f="date" value="' + esc(f.date) + '">') +
+      (pl.length > 3 ? selectField(L('Given to'), 'gcen', (f.centre ? [] : [['', L('Choose')]]).concat(pl.map(function (c) { return [c.id, shown(c.name)]; })), f.centre, 'giftCentreSel')
+        : choice(L('Given to'), pl.map(function (c) { return { l: esc(shown(c.name)), on: c.id === f.centre, at: 'data-a="giftCentre" data-id="' + c.id + '"' }; }), { name: 'gcen' }))) +
+    /* on a phone the page stays short: bread first (the donation that comes most), the other foods of the app one tap away */
+    card(h3(L('Food the app counts')) + small(L('It goes in the food of the canteen, like a delivery note.')) +
+      stock.filter(function (it) { return f.rows.indexOf(it.id) >= 0; }).map(function (it) { return qRow(it.id, foodName(it), it.unit, f.q[it.id], undefined, stepOf(it.unit)); }).join('') +
+      (stock.some(function (it) { return f.rows.indexOf(it.id) < 0; }) ? selectField(L('Another food of the app'), 'gadd', [['', L('Choose')]].concat(stock.filter(function (it) { return f.rows.indexOf(it.id) < 0; }).map(function (it) { return [it.id, foodName(it) + ' (' + it.unit + ')']; })), '', 'giftFood') : '')) +
+    card(h3(L('Other things')) + small(L('Anything else: breakfast meal, rice, oil, soap. Written as it is.')) + giftOtherRows(f) + btn(L('Add a line'), 'data-a="giftLine"', '', 'plus')) +
+    card(h3(L('Photo')) + small(L('Of the food, or of a paper of the donor. Not needed.')) + photo +
+      (f.photoBusy ? '' : '<label class="cyp-btn cyp-btn--block cam" for="cam">' + ic('camera') + (f.photo ? L('Take another photo') : L('Take a photo')) + '</label><label class="cyp-btn cyp-btn--block" for="gal">' + ic('gallery') + L('Choose a photo from the gallery') + '</label>')) +
+    card(field(L('Remark'), 'grm', '<input id="grm" class="cyp-input" type="text" data-f="remark" value="' + esc(f.remark) + '">', L('12 loaves of sliced bread, for the breakfast…')) +
+      field(L('Received by'), 'grc', '<input id="grc" class="cyp-input" type="text" data-f="recv" value="' + esc(f.recv) + '">')) +
+    btn(L('Save the donation'), 'data-a="giftSave"' + (f.photoBusy ? ' disabled' : ''), 'primary block') +
+    (f.orig ? btn(L('Remove this donation'), 'data-a="giftOff"', 'danger') : '');
+};
+/* one line of a donation in a list: who gave it, the place, the day, what */
+function giftWhat(db, e, centre) {
+  var p = [], q = centre ? eatNoteQ(e, centre) : e.data.q || {}, nt = noteItems(db, q); if (nt) p.push(nt);
+  if (!centre || e.centre === centre) (e.data.other || []).forEach(function (o) { p.push(o.name + ' ' + fmt(o.n) + (o.unit ? ' ' + o.unit : '')); });
+  return p.join(' · ');
+}
+function giftRow(db, e, centre) {
+  return linkRow('gift', L('Donation') + ' · ' + esc(e.data.gift) + ' · ' + dayName(e.date) + (centre ? '' : ' · ' + esc(centreName(e.centre))),
+    esc(giftWhat(db, e, centre)) + (e.data.recv ? ' · ' + L('received by') + ' ' + esc(e.data.recv) : '') + (e.data.photo ? ' · ' + L('photo') : '') + (e.data.remark ? ' · ' + esc(e.data.remark) : ''),
+    'data-a="giftOpen" data-g="' + esc(e.data.gid) + '"');
+}
+/* the office: every donation, the last first (in Deliveries) */
+function giftsCard(db) {
+  var gs = eatGifts(db, '', ''); if (!gs.length) return '';
+  return fold('gifts', 'Donations', plural(gs.length, 'donation', 'donations') + ', last on ' + dayName(gs[0].date),
+    card(small('Every donation saved, the last first. Its foods of the app are in the food of the canteen; the other things are only written. The Excel has them in the sheet Donations.') +
+      list(gs.slice(0, 40).map(function (e) { return giftRow(db, e, ''); }).join('')) + (gs.length > 40 ? small('The Excel has all ' + gs.length + '.') : '')), true);
+}
+function giftId() { var a = 'abcdefghijklmnopqrstuvwxyz0123456789', t = ''; for (var i = 0; i < 12; i++) t += a.charAt(Math.floor(Math.random() * a.length)); return t; }
+function giftInit() {
+  var db = view(), g = S.giftG ? eatGift(db, S.giftG) : null;
+  S.f = g ? { orig: g.data.gid, gid: g.data.gid, gift: g.data.gift || '', date: g.date, centre: g.centre, q: JSON.parse(JSON.stringify(g.data.q || {})), nc: {},
+      other: JSON.parse(JSON.stringify(g.data.other || [])), remark: g.data.remark || '', recv: g.data.recv || '', photo: g.data.photo || '' }
+    : { orig: '', gid: giftId(), gift: '', date: todayStr(), centre: '', q: {}, nc: {}, other: [], remark: '', recv: '', photo: '' };
+  if (!S.f.other.length) S.f.other.push({ name: '', n: '', unit: '' });
+  S.f.rows = ['brd']; for (var k in S.f.q) if (S.f.rows.indexOf(k) < 0) S.f.rows.push(k);
+}
+A.giftNew = function () { S.giftG = ''; S.giftFrom = S.scr; go('gift'); };
+A.giftOpen = function (el) { S.giftG = el.getAttribute('data-g'); S.giftFrom = S.scr; go('gift'); };
+A.giftCentre = function (el) { S.f.centre = el.getAttribute('data-id'); S.keepScroll = true; render(); };
+A.giftCentreSel = function (el) { S.f.centre = el.value; S.keepScroll = true; render(); };
+A.giftFood = function (el) { if (el.value && S.f.rows.indexOf(el.value) < 0) S.f.rows.push(el.value); S.keepScroll = true; render(); var x = document.getElementById('q_' + el.value); if (x) try { x.focus({ preventScroll: true }); } catch (e) {} };
+A.giftLine = function () { S.f.other.push({ name: '', n: '', unit: '' }); S.keepScroll = true; render(); var x = document.getElementById('go' + (S.f.other.length - 1) + 'n'); if (x) try { x.focus({ preventScroll: true }); } catch (e) {} };
+A.giftLineOff = function (el) { S.f.other.splice(Number(el.getAttribute('data-i')), 1); S.keepScroll = true; render(); };
+A.giftPhoto = function (el) {
+  var file = el.files && el.files[0]; if (!file) return;
+  var f = S.f; f.photoBusy = true; f.photoErr = ''; S.camOpen = 0; S.keepScroll = true; render();
+  shrinkPhoto(file, function (url) {
+    try { el.value = ''; } catch (e) {}
+    function fail(m) { f.photoBusy = false; f.photoErr = m; S.keepScroll = true; render(); }
+    if (!url) return fail(L('This photo cannot be opened, so take it again.'));
+    if (!navigator.onLine) return fail(L('The photo needs internet. Save the donation without it, or try again with internet.'));
+    post({ action: 'gift_photo', mode: S.sess.mode, cred: S.sess.cred, image: url.split(',')[1] }, 120000).then(function (res) {
+      if (!res || !res.ok || !res.photo) return fail(L('The photo was not sent. Save the donation without it, or try again.'));
+      f.photoBusy = false; f.photo = res.photo; f.photoErr = ''; S.keepScroll = true; render();
+    }, function () { fail(L('The photo was not sent. Save the donation without it, or try again.')); });
+  });
+};
+function giftData(f, off) {
+  var q = {}; for (var k in f.q) { var n = eatNum(f.q[k]); if (n != null && n > 0) q[k] = n; }
+  var other = (f.other || []).map(function (o) { return { name: String(o.name || '').replace(/\s+/g, ' ').trim(), n: eatNum(o.n), unit: String(o.unit || '').replace(/\s+/g, ' ').trim() }; });
+  return { gift: String(f.gift || '').replace(/\s+/g, ' ').trim(), gid: f.gid, q: q, other: other.filter(function (o) { return o.name && o.n > 0; }), remark: (f.remark || '').trim(), recv: (f.recv || '').trim(), photo: f.photo || '', off: !!off, half: other.filter(function (o) { return (o.name && !(o.n > 0)) || (!o.name && o.n > 0); }) };
+}
+A.giftSave = function () {
+  var f = S.f, db = view(), dl = S.sess.mode === 'delivery', d = giftData(f);
+  function bad(m) { S.notice = m; if (dl) errSignal(); return render(); }
+  if (!d.gift) return bad(L('Write who gave it.'));
+  if (!eatIsDate(f.date) || f.date > todayStr()) return bad(L('The day cannot be after today.'));
+  if (!eatCentre(db, f.centre)) return bad(L('Choose the canteen it was given to.'));
+  var notNum = view().items.filter(function (it) { var v = f.q[it.id]; return v != null && String(v).trim() !== '' && eatNum(v) == null; }).map(function (it) { return it.name; });
+  if (notNum.length) return bad(L('Write a number for') + ' ' + notNum.join(', ') + '.');
+  if (d.half.length) return bad(L('Each other thing needs what it is and how many.'));
+  if (!Object.keys(d.q).length && !d.other.length) return bad(L('Write at least one food or one other thing.'));
+  delete d.half; queueNote(f.centre, f.date, d);
+  if (dl) okSignal();
+  var msg = L('Donation saved') + ': ' + d.gift + '.';
+  if (dl) { S.dv = { step: 'start' }; go(S.giftFrom === 'deliver' ? 'deliver' : 'snap'); }
+  else { S.week = eatMonday(f.date); go('deliveries'); S.fo.gifts = true; }
+  S.good = msg; render();
+};
+A.giftOff = function () {
+  openModal(function () {
+    return sheet('offt', L('Remove this donation?'), '<p>' + L('It leaves the app and its food leaves the count of the canteen. The office can bring it back from Removed notes.') + '</p>',
+      '<div class="two">' + btn(L('Keep it'), 'data-a="modalClose"') + btn(L('Yes, remove it'), 'data-a="giftOffDo"', 'danger') + '</div>'); });
+};
+A.giftOffDo = function () {
+  closeModal();
+  var g = eatGift(view(), S.f.orig); if (!g) return;
+  var d = JSON.parse(JSON.stringify(g.data)); d.off = true; queueNote(g.centre, g.date, d);
+  if (S.sess.mode === 'delivery') { S.dv = { step: 'start' }; go(S.giftFrom === 'deliver' ? 'deliver' : 'snap'); } else go('deliveries');
+  S.good = L('Donation removed') + ': ' + g.data.gift + '.'; render();
+};
 function placesCard(db) {
   var pl = places(db).filter(function (c) { return c.place; });
   return small('The four centres, and other places without a canteen.') +
@@ -4330,11 +4459,18 @@ function exportXlsx() {
     if (e.type === 'received') for (var r in e.data.q) if (e.data.q[r] != null && eatItem(db, r)) rec.rows.push(['', e.date, WD[eatWeekday(e.date)], c, eatItem(db, r).name, e.data.q[r], eatItem(db, r).unit, '', '', 'Old screen: food delivered', '', e.byName]);
     if (e.type === 'note' && !e.data.off) {
       /* the note's own centre gets what is left after the parts for other places; each part is a row for its place */
-      var own = eatNoteQ(e, e.centre), noteRow = function (place, q, remark) { for (var r2 in q) if (q[r2] != null && eatItem(db, r2)) rec.rows.push([Number(e.data.no), e.date, WD[eatWeekday(e.date)], place, eatItem(db, r2).name, q[r2], eatItem(db, r2).unit, e.data.days ? e.data.days : '', eatNoteUntil(e), remark, e.data.recv, e.byName]); };
-      noteRow(c, own, e.data.remark);
+      var own = eatNoteQ(e, e.centre), noteRow = function (place, q, remark) { for (var r2 in q) if (q[r2] != null && eatItem(db, r2)) rec.rows.push([eatIsGift(e) ? 'Donation' : Number(e.data.no), e.date, WD[eatWeekday(e.date)], place, eatItem(db, r2).name, q[r2], eatItem(db, r2).unit, e.data.days ? e.data.days : '', eatNoteUntil(e), remark, e.data.recv, e.byName]); };
+      noteRow(c, own, eatIsGift(e) ? 'Donation from ' + e.data.gift + (e.data.remark ? '. ' + e.data.remark : '') : e.data.remark);
       (e.data.parts || []).forEach(function (pt) { noteRow(shown(pt.name), pt.q, 'Part of the note for ' + c); });
     }
     if (e.type === 'endweek' || e.type === 'startweek') { var st = eatStock(db, e.centre, e.date, e.type === 'startweek'); for (var k in e.data.q) { var x = st[k], cnt = e.data.q[k]; if (!eatItem(db, k)) continue; end.rows.push([e.date, WD[eatWeekday(e.date)], c, e.type === 'startweek' ? 'Start of the week' : 'End of the week', eatItem(db, k).name, x ? x.expected : '', cnt == null ? 'Not counted' : cnt, cnt != null && x && x.expected != null ? Math.round((cnt - x.expected) * 100) / 100 : '', eatItem(db, k).unit + (e.data.ab && e.data.ab[k] ? ' (about)' : '') + (e.data.alt && e.data.alt[k] ? ' (written: ' + altWords(eatItem(db, k), e.data.alt[k]) + ')' : ''), e.byName]); } }
+  });
+  /* beta 1.66: every donation, the foods of the app (counted in the canteen) and the other things (only written) */
+  var gifts = { name: 'Donations', head: ['Date', 'Day', 'Given by', 'Given to', 'What', 'Quantity', 'Unit', 'Counted in the food of the canteen', 'Remark', 'Received by', 'Photo', 'Written by'], rows: [] };
+  eatGifts(db, '', '').slice().reverse().forEach(function (e) {
+    var gr = function (what, n, unit, cnt) { gifts.rows.push([e.date, WD[eatWeekday(e.date)], e.data.gift, shown(centreName(e.centre)), what, n, unit, cnt, e.data.remark || '', e.data.recv || '', e.data.photo ? 'https://drive.google.com/file/d/' + e.data.photo + '/view' : '', e.byName || '']); };
+    for (var gk in (e.data.q || {})) { var gi = eatItem(db, gk); if (gi && e.data.q[gk] != null) gr(gi.name, e.data.q[gk], gi.unit, 'Yes'); }
+    (e.data.other || []).forEach(function (o) { gr(o.name, o.n, o.unit || '', 'No'); });
   });
   var stock = { name: 'In the store now', head: ['Centre', 'Item', 'Last count', 'Date of the count', 'Delivered since', 'Used since', 'Now (expected)', 'Unit'], rows: [] };
   canteens(db).forEach(function (c) { var st = eatStock(db, c.id, todayStr()); db.items.forEach(function (it) { var s = st[it.id]; if (s) stock.rows.push([shown(c.name), it.name, s.start, s.startDate || '', s.inn, s.used, s.expected, it.unit]); }); });
@@ -4390,7 +4526,7 @@ function exportXlsx() {
       if (f.maybe) ana.rows.push([nm, it.name + ' maybe on days not written', Math.round(100 * f.maybe / f.total), '%', f.maybe + ' ' + it.unit + ' on ' + o.store.noFood.join(', ')]);
     });
   });
-  saveFile('CYP-EAT_' + todayStr() + '.xlsx', makeXlsx([chartSheet(db), ana, people, pday, day].concat(food.rows.length ? [food] : []).concat([rec]).concat(plans.rows.length ? [plans] : []).concat([end, chk, stock, com])));
+  saveFile('CYP-EAT_' + todayStr() + '.xlsx', makeXlsx([chartSheet(db), ana, people, pday, day].concat(food.rows.length ? [food] : []).concat([rec]).concat(gifts.rows.length ? [gifts] : []).concat(plans.rows.length ? [plans] : []).concat([end, chk, stock, com])));
 }
 
 /* beta 1.51 (Mauro, 8/12: "grafici e tabelle, deve essere chiarissimo"): the first sheet, Charts. The three charts of the Home, one under the
@@ -4453,6 +4589,7 @@ document.addEventListener('input', function (ev) {
   if (el.hasAttribute('data-f')) { S.f[el.getAttribute('data-f')] = el.value; if (S.scr === 'note' && el.getAttribute('data-f') === 'date') { S.f.dateWas = ''; S.f.dateWhy = ''; S.f.dateFrom = ''; } if (S.scr === 'note' && el.getAttribute('data-f') === 'no') S.f.noGuess = false; if (el.getAttribute('data-f').indexOf('bk_') === 0) liveUpdate(); }
   if (el.hasAttribute('data-pl')) plSet(el.getAttribute('data-pl'), el.value);
   if (el.hasAttribute('data-pa') && S.f.par) { var pi = Number(el.getAttribute('data-pa')), pk = el.getAttribute('data-k'); if (S.f.par[pi]) { S.f.par[pi][pk] = el.value; if (pk === 'have') paLive(pi); } }
+  if (el.hasAttribute('data-go') && S.f.other) { var gp = el.getAttribute('data-go').split('|'), gl = S.f.other[Number(gp[0])]; if (gl) gl[gp[1]] = el.value; }
   if (el.hasAttribute('data-mv')) S.f.meals[el.getAttribute('data-mv')][el.getAttribute('data-k')] = el.value;
   if (el.hasAttribute('data-q')) { var k = el.getAttribute('data-q'); if (k === 'kept') S.f.kept = el.value; else S.f.q[k] = el.value; liveUpdate(); }
 });
@@ -4460,7 +4597,7 @@ function keepInputs() {
   var k = document.createElement('div'); k.id = 'keep'; k.style.display = 'none';
   k.innerHTML = '<input id="cam" type="file" accept="image/*" capture="environment"><input id="gal" type="file" accept="image/*">';
   document.body.appendChild(k);
-  ['cam', 'gal'].forEach(function (id) { document.getElementById(id).addEventListener('change', function () { if (S.sess && S.scr === 'plan') A.planPhoto(this); else if (S.sess && S.scr === 'deliver') A.photo(this); else if (S.sess && S.scr === 'snap') A.snap(this); else this.value = ''; }); });
+  ['cam', 'gal'].forEach(function (id) { document.getElementById(id).addEventListener('change', function () { if (S.sess && S.scr === 'plan') A.planPhoto(this); else if (S.sess && S.scr === 'deliver') A.photo(this); else if (S.sess && S.scr === 'snap') A.snap(this); else if (S.sess && S.scr === 'gift') A.giftPhoto(this); else this.value = ''; }); });
 }
 keepInputs();
 /* beta 1.40: while a finger is down no redraw happens; the one held back comes a moment after it is up (after the click it makes) */
