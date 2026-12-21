@@ -1,6 +1,6 @@
 /* CYP EAT: the rules. The same text runs in the Google script (shared database), in the app (to show a change at once)
    and in the tests. Plain ES5 so it runs everywhere. */
-var EAT_VERSION = 'beta 1.65';
+var EAT_VERSION = 'beta 1.66';
 var EAT_MEALS = ['Breakfast', 'Lunch', 'Dinner'];
 /* the meals a centre can have now (20/11: breakfast is left out for now; old breakfast counts are still read) */
 var EAT_MEALS_ON = ['Lunch', 'Dinner'];
@@ -880,7 +880,7 @@ function eatCountedDay(db, centre, d) {
 function eatNoteUsual(db, centre, id, skipNo) {
   var vs = [];
   for (var i = db.entries.length - 1; i >= 0 && vs.length < 12; i--) { var e = db.entries[i];
-    if (e.del || e.type !== 'note' || e.data.off || e.centre !== centre || e.data.no === skipNo || !(e.data.q && e.data.q[id] > 0)) continue; vs.push(e.data.q[id]); }
+    if (e.del || e.type !== 'note' || eatIsGift(e) || e.data.off || e.centre !== centre || e.data.no === skipNo || !(e.data.q && e.data.q[id] > 0)) continue; vs.push(e.data.q[id]); }
   if (!vs.length) return { n: 0, lo: null, hi: null };
   return { n: vs.length, lo: Math.min.apply(null, vs), hi: Math.max.apply(null, vs) };
 }
@@ -952,7 +952,7 @@ function eatReaderKnow(db) {
   var places = eatPlaces(db).map(function (pl) {
     var foods = db.items.filter(function (it) { return it.stock; }).map(function (it) { var u = eatNoteUsual(db, pl.id, it.id); return u.n ? it.name.toLowerCase() + ' ' + (u.lo === u.hi ? u.lo : u.lo + ' to ' + u.hi) + ' ' + it.unit : ''; }).filter(Boolean);
     var who = [];
-    for (var i = db.entries.length - 1; i >= 0 && who.length < 4; i--) { var e = db.entries[i]; var rv = String(e.data.recv || '').trim(), rk = rv.toLowerCase(); if (!e.del && e.type === 'note' && e.centre === pl.id && rv && who.map(function (w) { return w.toLowerCase(); }).indexOf(rk) < 0) who.push(rv.charAt(0).toUpperCase() + rv.slice(1).toLowerCase()); }
+    for (var i = db.entries.length - 1; i >= 0 && who.length < 4; i--) { var e = db.entries[i]; var rv = String(e.data.recv || '').trim(), rk = rv.toLowerCase(); if (!e.del && e.type === 'note' && !eatIsGift(e) && e.centre === pl.id && rv && who.map(function (w) { return w.toLowerCase(); }).indexOf(rk) < 0) who.push(rv.charAt(0).toUpperCase() + rv.slice(1).toLowerCase()); }
     return foods.length ? pl.name + ': ' + foods.join(', ') + (who.length ? ' (received by ' + who.join(', ') + ')' : '') : '';
   }).filter(Boolean);
   var ls = eatReaderLessons(db), out = '';
@@ -1132,6 +1132,18 @@ function eatNoteUntil(e) { var n = e && e.data ? e.data.days : null; return n ? 
 /* ---------- delivery notes (from the Self Reliance books) ---------- */
 function eatNoteNo(x) { var t = String(x == null ? '' : x).replace(/\D/g, ''); return t.length >= 1 && t.length <= 8 ? String(Number(t)) : ''; }
 function eatNote(db, no) { no = eatNoteNo(no); return no ? eatIndex(db)['note|' + no] || null : null; }
+/* beta 1.66: donations. A donation is an entry of type note with data.gift (who gave it), data.gid (its own id, the key is gift|gid),
+   no number of the booklet; its foods of the app count in the food of the canteen like a delivery note; data.other holds the things
+   given that the app does not count (name, n, unit), kept only to be accountable. Never in the missing numbers, the usual quantities
+   of a booklet or the photo reader. */
+function eatGiftId(x) { var t = String(x == null ? '' : x); return /^[A-Za-z0-9]{6,24}$/.test(t) ? t : ''; }
+function eatIsGift(e) { return !!(e && e.type === 'note' && e.data && e.data.gift != null && e.data.gift !== ''); }
+function eatGift(db, gid) { gid = eatGiftId(gid); return gid ? eatIndex(db)['gift|' + gid] || null : null; }
+/* the donations from..to (both included, '' for no limit), not removed, the last first */
+function eatGifts(db, from, to, centre) {
+  return db.entries.filter(function (e) { return !e.del && eatIsGift(e) && !e.data.off && (!from || e.date >= from) && (!to || e.date <= to) && (!centre || eatNoteHas(e, centre)); })
+    .sort(function (a, b) { return a.date !== b.date ? (a.date < b.date ? 1 : -1) : (String(a.saved || a.at) < String(b.saved || b.at) ? 1 : -1); });
+}
 /* beta 1.47 (comment of Mauro, 7/12: "improve ocr of dates"): the notes saved nearest to a number, a little before and a little after */
 function eatNoteNear(db, no) {
   var n = Number(eatNoteNo(no)), out = { prev: null, next: null }; if (!n) return out;
@@ -1176,7 +1188,7 @@ function eatNoteDate(db, no, read, shot) {
 /* beta 1.47 (Mauro, 7/12): a red number not read: the next number of the booklet used last, not yet saved (an estimate to check) */
 function eatNoteNoGuess(db, shot) {
   var last = null;
-  for (var i = 0; i < db.entries.length; i++) { var e = db.entries[i]; if (e.del || e.type !== 'note' || e.data.off || (shot && e.date > shot)) continue;
+  for (var i = 0; i < db.entries.length; i++) { var e = db.entries[i]; if (e.del || e.type !== 'note' || eatIsGift(e) || e.data.off || (shot && e.date > shot)) continue;
     if (!last || e.date > last.date || (e.date === last.date && Number(e.data.no) > Number(last.data.no))) last = e; }
   if (!last) return '';
   for (var n = Number(last.data.no) + 1; n < Number(last.data.no) + 50; n++) if (!eatNote(db, n)) return String(n);
@@ -1228,12 +1240,12 @@ function eatNotes(db, from, to, centre) {
 function eatNoteTrash(db, extra) {
   var prev = {}, out = [], i, e, all = db.entries.concat(extra || []); /* extra: the old versions the phone keeps apart (S.server.bin) */
   for (i = 0; i < all.length; i++) { e = all[i]; if (e.type !== 'note' || !e.del || !e.data || e.data.off) continue; var k = e.key; if (!prev[k] || String(e.saved || e.at) > String(prev[k].saved || prev[k].at)) prev[k] = e; }
-  for (i = 0; i < db.entries.length; i++) { e = db.entries[i]; if (e.del || e.type !== 'note' || !e.data || !e.data.off) continue; var p = prev[e.key] || null; out.push({ no: e.data.no, off: e, prev: p && String(p.saved || p.at) <= String(e.saved || e.at) ? p : null }); }
+  for (i = 0; i < db.entries.length; i++) { e = db.entries[i]; if (e.del || e.type !== 'note' || !e.data || !e.data.off) continue; var p = prev[e.key] || null; out.push({ no: e.data.no, gid: e.data.gid || '', gift: e.data.gift != null ? e.data.gift : null, off: e, prev: p && String(p.saved || p.at) <= String(e.saved || e.at) ? p : null }); }
   return out.sort(function (a, b) { return String(b.off.saved || b.off.at) < String(a.off.saved || a.off.at) ? -1 : 1; });
 }
 function eatNoteGaps(db) {
   var nos = [], i, gaps = [];
-  for (i = 0; i < db.entries.length; i++) { var e = db.entries[i]; if (!e.del && e.type === 'note' && nos.indexOf(Number(e.data.no)) < 0) nos.push(Number(e.data.no)); }
+  for (i = 0; i < db.entries.length; i++) { var e = db.entries[i]; if (!e.del && e.type === 'note' && !eatIsGift(e) && nos.indexOf(Number(e.data.no)) < 0) nos.push(Number(e.data.no)); }
   nos.sort(function (a, b) { return a - b; });
   for (i = 1; i < nos.length; i++) { var d = nos[i] - nos[i - 1]; if (d > 1 && d < 50) gaps.push({ from: nos[i - 1] + 1, to: nos[i] - 1 }); }
   return gaps;
@@ -1260,7 +1272,11 @@ function eatApply(db, mode, op, nowIso, info) {
     if (EAT_MEAL_TYPES.indexOf(e.type) < 0) meal = '';
     var key = eatKey(e.type, e.centre, e.date, meal);
     /* a delivery note is one paper note: its number is the key, whatever the centre or the date */
-    if (e.type === 'note') { var no = eatNoteNo((e.data || {}).no); if (!no) return { ok: false, error: 'note_no' }; key = 'note|' + no; }
+    /* beta 1.66 (Mauro, 21/12: bread and breakfast meal given to a canteen, "per essere accountable"): a donation is a note with no
+       number of the booklet; its key is its own id (gid) and it carries who gave it (gift) */
+    if (e.type === 'note' && (e.data || {}).gift != null) { if (mode === 'entry') return { ok: false, error: 'rights' }; /* Mauro, 21/12: the office and the Deliveries access, not the canteens */
+      var gid = eatGiftId(e.data.gid); if (!gid || !eatText(e.data.gift)) return { ok: false, error: 'fields' }; key = 'gift|' + gid; }
+    else if (e.type === 'note') { var no = eatNoteNo((e.data || {}).no); if (!no) return { ok: false, error: 'note_no' }; key = 'note|' + no; }
     var old = eatIndex(db)[key] || null;
     /* two phones on the same meal: the later save stays */
     if (old && old.at && e.at && old.at > e.at) return { ok: true, older: true };
@@ -1566,6 +1582,10 @@ function eatClean(db, type, d) {
       for (var pk in pq) if (q2[pk] && pq[pk] > 0) { pq2[pk] = Math.min(pq[pk], q2[pk]); pany = true; }
       if (pany && pname) parts.push({ to: pto, name: pname, q: pq2 });
     }
+    if (d.gift != null) { var oth = [], osrc = d.other || [];
+      for (var oi = 0; oi < osrc.length && oth.length < 12; oi++) { var oo = osrc[oi] || {}, onm = eatText(oo.name, 60), on = eatNum(oo.n); if (onm && on != null && on > 0) oth.push({ name: onm, n: Math.round(on * 1000) / 1000, unit: eatText(oo.unit, 20) }); }
+      var gd = { no: '', gift: eatText(d.gift, 80), gid: eatGiftId(d.gid), q: q2, remark: eatText(d.remark, 200), recv: eatText(d.recv, 60), off: !!d.off, photo: /^[A-Za-z0-9_\-]{10,80}$/.test(String(d.photo || '')) ? String(d.photo) : '' };
+      if (oth.length) gd.other = oth; return gd; }
     var nd = { no: eatNoteNo(d.no), q: q2, days: isFinite(dy) && dy >= 1 && dy <= 60 ? dy : null, remark: eatText(d.remark, 200), recv: eatText(d.recv, 60), off: !!d.off, photo: /^[A-Za-z0-9_\-]{10,80}$/.test(String(d.photo || '')) ? String(d.photo) : '' }; if (parts.length) nd.parts = parts;
     /* beta 1.47: what the photo reader read, kept with the note: the corrections of the office teach the reader */
     var rr = d.read; if (rr && typeof rr === 'object') { var rq = qs(rr.q), rq2 = {}; for (var rk in rq) if (eatItem(db, rk) && rq[rk] != null && rq[rk] >= 0) rq2[rk] = rq[rk];
@@ -1621,6 +1641,14 @@ function eatHandle(req, store) {
       if (a === 'inbox_read') return store.inbox.read(String(req.photo || ''), db, req.part === 'image' || req.part === 'reads' ? req.part : '');
       return store.inbox.done(String(req.photo || ''), !!req.discard);
     } catch (errI) { return { ok: false, error: 'inbox', detail: String(errI).slice(0, 200) }; }
+  }
+  /* beta 1.66: the photo of a donation, saved on Drive with the delivery photos; the answer is its id, kept with the donation */
+  if (a === 'gift_photo') {
+    if (mode === 'entry') return { ok: false, error: 'rights' };
+    if (!store.photoSave) return { ok: false, error: 'no_photo' };
+    var gim = String(req.image || '');
+    if (!gim || gim.length > 6000000 || !/^[A-Za-z0-9+\/=]+$/.test(gim)) return { ok: false, error: 'image' };
+    try { return store.photoSave(gim, 'donation'); } catch (errG) { return { ok: false, error: 'photo', detail: String(errG).slice(0, 200) }; }
   }
   /* the photo of a delivery note: saved on Drive and read by the photo reader; nothing is written in the database here */
   if (a === 'read') {
@@ -1815,6 +1843,9 @@ function store_() {
     /* beta 1.45: the comment of the day, read by the fast reader (text only) */
     readText: function (text) { return gemini_(text, null, READ_FAST); },
     inbox: inbox_,
+    /* beta 1.66: a photo saved as it is (a donation), in the folder of the delivery photos */
+    photoSave: function (img, kind) { var nm = (kind || 'photo') + '-' + Utilities.formatDate(new Date(), 'Africa/Lusaka', 'yyyy-MM-dd_HHmmss') + '.jpg';
+      return { ok: true, photo: photoFolder_().createFile(Utilities.newBlob(Utilities.base64Decode(img), 'image/jpeg', nm)).getId() }; },
     backupInfo: backupInfo_,
     save: function (db, info) {
       var text = JSON.stringify(db), id = P.getProperty('dbId'), f = folder_();
@@ -2167,7 +2198,7 @@ function doPost(e) {
       lock = LockService.getScriptLock(); lock.waitLock(25000);
       return reply_(eatHandle(req, store_()));
     }
-    if (['hello', 'read', 'note_read', 'photo_put', 'inbox_list', 'inbox_read', 'inbox_done'].indexOf(req.action) < 0) { lock = LockService.getScriptLock(); lock.waitLock(25000); }
+    if (['hello', 'read', 'note_read', 'photo_put', 'gift_photo', 'inbox_list', 'inbox_read', 'inbox_done'].indexOf(req.action) < 0) { lock = LockService.getScriptLock(); lock.waitLock(25000); }
     return reply_(eatHandle(req, store_()));
   } catch (err) { return reply_({ ok: false, error: 'server', detail: String(err) }); }
   finally { if (lock) { try { lock.releaseLock(); } catch (x) {} } }
