@@ -1,6 +1,6 @@
 /* CYP EAT: the rules. The same text runs in the Google script (shared database), in the app (to show a change at once)
    and in the tests. Plain ES5 so it runs everywhere. */
-var EAT_VERSION = 'beta 1.63';
+var EAT_VERSION = 'beta 1.64';
 var EAT_MEALS = ['Breakfast', 'Lunch', 'Dinner'];
 /* the meals a centre can have now (20/11: breakfast is left out for now; old breakfast counts are still read) */
 var EAT_MEALS_ON = ['Lunch', 'Dinner'];
@@ -2144,6 +2144,10 @@ function doPost(e) {
   var lock = null;
   try {
     var req = JSON.parse(e.postData.contents);
+    /* beta 1.64: moving to another Google account. The old script sends the phones to the new one; the new one waits until it is filled */
+    var MP = props_(), mv = MP.getProperty('movedTo');
+    if (mv && req && req.key && req.key === MP.getProperty('key')) return reply_({ ok: false, error: 'moved', url: mv });
+    if (MP.getProperty('busy')) return reply_({ ok: false, error: 'busy' });
     /* one phone at a time, so two saves never overwrite each other */
     /* reading a photo takes several seconds and writes nothing in the database: it does not wait for the others */
     /* beta 1.15: the photos to check are files on Drive, not the database: they do not wait either */
@@ -2176,4 +2180,104 @@ function link() {
   sh.getRange(2, 1).setValue(APP_URL + '?db=' + code);
   sh.setColumnWidth(1, 900);
   Logger.log('Done. The link is in the sheet "link", cell A2.');
+}
+
+/* ---------- Moving the database to another Google account (beta 1.64, Mauro 21/12: to admin@cicetekelo.org) ----------
+   Nobody installs the app again and nobody gets a new link: the old script answers "moved" with the new address and the app follows it.
+   1. OLD account: share the folder of the sheet "CYP EAT database" with the new account, as viewer.
+   2. NEW account: copy the sheet (File > Make a copy, the script comes with it) into a folder of its own. In this copy write SHEET_ID
+      (the ID of the copy) and OLD_SHEET_ID (the ID of the old sheet). Run moveStart: the photos are copied (run moveFiles again until the
+      log says they are all there); until moveFinish this script answers every phone "busy" and the phones keep their changes.
+   3. NEW: Deploy > New deployment > Web app > Execute as: Me > Who has access: Anyone. Write the /exec in WEB_APP_URL.
+   4. OLD: paste this same file, keep its SHEET_ID and WEB_APP_URL lines, write the new /exec in moveTo, save, Deploy > Manage deployments >
+      edit > New version, then run moveTo. From then on the old database does not change: every phone is sent to the new address.
+   5. NEW: run moveFinish (the last photos, the database with the new photo IDs, the key and the keys of the photo reader handed over
+      through a hidden sheet "move" of the old sheet: nobody writes them by hand), then counts here and in the old script: the same numbers.
+      Then link, installBackup, and the reader if it was on (installReader). OLD: moveClean (takes the hidden sheet away).
+   moveBack, in the old script, sends the phones back there. */
+var OLD_SHEET_ID = 'PASTE-THE-ID-OF-THE-OLD-SHEET';
+var MOVE_SHEET = 'move';
+var MOVE_MAP = 'cyp-eat-move-map.json';
+var MOVE_PROPS = ['key', 'geminiKey', 'claudeKey', 'geminiModel', 'claudeModel', 'readerCfg'];
+function moveTo() {
+  var NEW_URL = 'PASTE-THE-NEW-EXEC-URL';
+  if (!/^https:\/\/script\.google\.com\/(macros|a\/macros\/[A-Za-z0-9.-]+)\/s\/[A-Za-z0-9_-]+\/exec$/.test(NEW_URL)) throw new Error('Write the /exec address of the new web app in moveTo first.');
+  var lock = LockService.getScriptLock(); lock.waitLock(25000);
+  try {
+    var P = props_(), sh = book_().getSheetByName(MOVE_SHEET) || book_().insertSheet(MOVE_SHEET), rows = [['dbId', P.getProperty('dbId') || ''], ['photos', photoFolder_().getId()], ['inbox', inboxFolder_().getId()]];
+    MOVE_PROPS.forEach(function (k) { rows.push([k, P.getProperty(k) || '']); });
+    sh.clear(); sh.getRange(1, 1, rows.length, 2).setNumberFormat('@').setValues(rows); sh.hideSheet();
+    P.setProperty('movedTo', NEW_URL);
+  } finally { lock.releaseLock(); }
+  Logger.log('Phones are now sent to ' + NEW_URL + '. Run moveFinish in the new script, then moveClean here. Keep this script deployed.');
+}
+function moveBack() { props_().deleteProperty('movedTo'); moveClean(); Logger.log('Phones stay on this script again.'); }
+function moveClean() { var sh = book_().getSheetByName(MOVE_SHEET); if (sh) book_().deleteSheet(sh); Logger.log('The hidden sheet "move" is gone.'); }
+function moveReady_() {
+  if (!SHEET_ID) throw new Error('Write the ID of the copied sheet in SHEET_ID first.');
+  if (/^PASTE/.test(OLD_SHEET_ID) || OLD_SHEET_ID === SHEET_ID) throw new Error('Write the ID of the old sheet in OLD_SHEET_ID first.');
+  if (props_().getProperty('copyDone')) throw new Error('The database was already copied on ' + props_().getProperty('copyDone') + '. Nothing done.');
+}
+/* the folders of the old account: from its hidden sheet when it is there, else by name next to the old sheet */
+function oldFolders_() {
+  var old = SpreadsheetApp.openById(OLD_SHEET_ID), sh = old.getSheetByName(MOVE_SHEET), got = {};
+  if (sh) sh.getDataRange().getValues().forEach(function (r) { got[String(r[0])] = String(r[1]); });
+  if (got.photos && got.inbox) return { photos: got.photos, inbox: got.inbox, move: got };
+  var up = DriveApp.getFileById(OLD_SHEET_ID).getParents().next();
+  function byName(n) { var it = up.getFoldersByName(n); return it.hasNext() ? it.next().getId() : ''; }
+  return { photos: byName(PHOTO_DIR), inbox: byName(INBOX_DIR), move: got };
+}
+/* every photo of the two old folders not copied yet; the map old ID -> new ID stays in a file next to the sheet. Returns how many are left */
+function movePhotos_(t0) {
+  var dir = folder_(), mf = dir.getFilesByName(MOVE_MAP), mapFile = mf.hasNext() ? mf.next() : dir.createFile(MOVE_MAP, '{}', 'application/json');
+  var map = JSON.parse(mapFile.getBlob().getDataAsString('UTF-8')), of = oldFolders_(), all = 0, left = 0;
+  [[of.photos, photoFolder_()], [of.inbox, inboxFolder_()]].forEach(function (pair) {
+    if (!pair[0]) return;
+    var it = DriveApp.getFolderById(pair[0]).getFiles();
+    while (it.hasNext()) {
+      var f = it.next(), id = f.getId(); all++;
+      if (map[id]) continue;
+      if (Date.now() - t0 > 270000) { left++; continue; }
+      var c = f.makeCopy(f.getName(), pair[1]); try { c.setDescription(f.getDescription() || ''); } catch (e) {}
+      map[id] = c.getId();
+    }
+  });
+  mapFile.setContent(JSON.stringify(map));
+  return { map: map, all: all, left: left, of: of };
+}
+function moveStart() { moveReady_(); props_().setProperty('busy', '1'); moveFiles(); }
+function moveFiles() {
+  moveReady_(); var r = movePhotos_(Date.now());
+  Logger.log(r.left ? 'Photos copied: ' + (r.all - r.left) + ' of ' + r.all + '. Run moveFiles again.' : 'All the ' + r.all + ' photos are copied. Next: deploy this script, moveTo in the old one, then moveFinish here.');
+}
+function swapIds_(x, map, seen) {
+  if (typeof x === 'string') { if (map[x]) { seen[x] = 1; return map[x]; } return x; }
+  if (Array.isArray(x)) { for (var i = 0; i < x.length; i++) x[i] = swapIds_(x[i], map, seen); return x; }
+  if (x && typeof x === 'object') { for (var k in x) if (Object.prototype.hasOwnProperty.call(x, k)) x[k] = swapIds_(x[k], map, seen); }
+  return x;
+}
+function moveFinish() {
+  moveReady_(); var P = props_(), t0 = Date.now();
+  var r = movePhotos_(t0), mv = r.of.move;
+  if (!mv.key || !mv.dbId) throw new Error('The old sheet has no hidden sheet "move": run moveTo in the old script first.');
+  if (r.left) { Logger.log('Photos still to copy: ' + r.left + '. Run moveFinish again.'); return; }
+  var text = DriveApp.getFileById(mv.dbId).getBlob().getDataAsString('UTF-8'), db = JSON.parse(text), seen = {};
+  swapIds_(db, r.map, seen);
+  var out = JSON.stringify(db), dir = folder_(), id2 = P.getProperty('dbId');
+  if (id2) DriveApp.getFileById(id2).setContent(out); else P.setProperty('dbId', dir.createFile(DB_FILE, out, 'application/json').getId());
+  dir.createFile('cyp-eat-as-copied-' + Utilities.formatDate(new Date(), 'Africa/Lusaka', 'yyyy-MM-dd-HHmm') + '.json', text, 'application/json');
+  MOVE_PROPS.forEach(function (k) { if (mv[k]) P.setProperty(k, mv[k]); else P.deleteProperty(k); });
+  var own = book_().getSheetByName(MOVE_SHEET); if (own) book_().deleteSheet(own);
+  P.setProperty('copyDone', new Date().toISOString()); P.deleteProperty('busy');
+  Logger.log('Copied. Photos ' + Object.keys(r.map).length + ' (named in the database: ' + Object.keys(seen).length + '). Database ' + Math.round(out.length / 1024) + ' KB. Now run counts here and in the old script.');
+  return counts();
+}
+/* the same counts on the old script and on the new one */
+function counts() {
+  var id = props_().getProperty('dbId'), db = id ? JSON.parse(DriveApp.getFileById(id).getBlob().getDataAsString('UTF-8')) : {}, out = { rev: db.rev };
+  for (var k in db) if (Array.isArray(db[k])) out[k] = db[k].length;
+  out.photos = 0; try { var it = photoFolder_().getFiles(); while (it.hasNext()) { it.next(); out.photos++; } } catch (e) {}
+  out.inbox = 0; try { var it2 = inboxFolder_().getFiles(); while (it2.hasNext()) { it2.next(); out.inbox++; } } catch (e) {}
+  out.reader = !!(props_().getProperty('geminiKey') || props_().getProperty('claudeKey'));
+  Logger.log(JSON.stringify(out)); return out;
 }
