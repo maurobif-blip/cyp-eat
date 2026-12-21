@@ -1,6 +1,6 @@
 /* CYP EAT: the rules. The same text runs in the Google script (shared database), in the app (to show a change at once)
    and in the tests. Plain ES5 so it runs everywhere. */
-var EAT_VERSION = 'beta 1.64';
+var EAT_VERSION = 'beta 1.65';
 var EAT_MEALS = ['Breakfast', 'Lunch', 'Dinner'];
 /* the meals a centre can have now (20/11: breakfast is left out for now; old breakfast counts are still read) */
 var EAT_MEALS_ON = ['Lunch', 'Dinner'];
@@ -1222,6 +1222,15 @@ function eatNotes(db, from, to, centre) {
   return out.sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : Number(a.data.no) - Number(b.data.no); });
 }
 /* numbers missing in each book: numbers close to each other (less than 50 apart) are one book */
+/* beta 1.65 (Mauro, 21/12: "ho per sbaglio cancellato una bolla ... devo avere una sorta di cestino da cui riabilitare le bolle"): the notes
+   taken away (off), the most recent first, each with the last version that had its food (kept in the file with del), to put back.
+   The phone drops the deleted copies, so it keeps the old versions of the notes apart (S.server.bin) and passes them as extra */
+function eatNoteTrash(db, extra) {
+  var prev = {}, out = [], i, e, all = db.entries.concat(extra || []); /* extra: the old versions the phone keeps apart (S.server.bin) */
+  for (i = 0; i < all.length; i++) { e = all[i]; if (e.type !== 'note' || !e.del || !e.data || e.data.off) continue; var k = e.key; if (!prev[k] || String(e.saved || e.at) > String(prev[k].saved || prev[k].at)) prev[k] = e; }
+  for (i = 0; i < db.entries.length; i++) { e = db.entries[i]; if (e.del || e.type !== 'note' || !e.data || !e.data.off) continue; var p = prev[e.key] || null; out.push({ no: e.data.no, off: e, prev: p && String(p.saved || p.at) <= String(e.saved || e.at) ? p : null }); }
+  return out.sort(function (a, b) { return String(b.off.saved || b.off.at) < String(a.off.saved || a.off.at) ? -1 : 1; });
+}
 function eatNoteGaps(db) {
   var nos = [], i, gaps = [];
   for (i = 0; i < db.entries.length; i++) { var e = db.entries[i]; if (!e.del && e.type === 'note' && nos.indexOf(Number(e.data.no)) < 0) nos.push(Number(e.data.no)); }
