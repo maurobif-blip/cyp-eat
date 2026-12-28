@@ -1,6 +1,6 @@
 /* CYP EAT: the rules. The same text runs in the Google script (shared database), in the app (to show a change at once)
    and in the tests. Plain ES5 so it runs everywhere. */
-var EAT_VERSION = 'beta 1.70';
+var EAT_VERSION = 'beta 1.71';
 /* beta 1.70: the Google client of the CYP apps (the same of CYP EDU; not a secret) and the domain of the work accounts */
 var EAT_CLIENT = '166150307011-am73tt7tuchl77ncu0dhl92jom7v6lm9.apps.googleusercontent.com', EAT_WORK = 'cicetekelo.org';
 var EAT_MEALS = ['Breakfast', 'Lunch', 'Dinner'];
@@ -106,7 +106,7 @@ function eatFrac(t) {
 }
 function eatKey(type, centre, date, meal) { return type + '|' + centre + '|' + date + '|' + (meal || ''); }
 function eatPublicSettings(s) {
-  return { rev: s.rev, entry: s.entry ? { salt: s.entry.salt } : null, admin: s.admin ? { salt: s.admin.salt } : null, delivery: s.delivery ? { salt: s.delivery.salt } : null };
+  return { rev: s.rev, entry: s.entry ? { salt: s.entry.salt } : null, admin: s.admin ? { salt: s.admin.salt } : null, delivery: s.delivery ? { salt: s.delivery.salt || '', open: !!s.delivery.open } : null };
 }
 
 /* ---------- reading entries ---------- */
@@ -929,6 +929,30 @@ function eatReaderStats(db, last) {
   }
   return { n: n, f: f };
 }
+/* beta 1.71 (comment of Mauro, 28/12, note 29755: "qui mi hai letto 5, come è possibile"; the paper says 02, and the clerk writes the 2 like an R
+   and the 4 like an A): the photo is read twice, in two ways (readTwo_ on the Google side). Where the two readings give different quantities the
+   quantity is not filled in: it stays in r.doubt { food: [first, second] }, 0 when a reading did not see that food, and the person writes it
+   looking at the photo. r.q1 keeps what the first reading said, for the statistics of the reader. The red number: r.noDoubt [first, second].
+   What the first reading left empty (number, date, centre) is taken from the second. */
+function eatReadMerge(a, b) {
+  a = a || []; if (!b || !b.length) return a;
+  var used = [], left = function () { return b.filter(function (x) { return used.indexOf(x) < 0; }); }, nos = a.map(function (r) { return r.no; });
+  var hit = a.map(function (r) { var m = r.no ? left().filter(function (x) { return x.no === r.no; })[0] : null; if (m) used.push(m); return m; });
+  a.forEach(function (r, i) {
+    var m = hit[i];
+    /* the same note with its number read differently: the same centre, or the only note left on both sides; never a note that is another one of the first reading */
+    if (!m) { var c = left().filter(function (x) { return !x.no || nos.indexOf(x.no) < 0; }); m = c.filter(function (x) { return r.centre && x.centre === r.centre; })[0] || (a.length === 1 && b.length === 1 ? c[0] : null); if (m) used.push(m); }
+    if (!m) return;
+    if (r.no && m.no && r.no !== m.no) r.noDoubt = [r.no, m.no];
+    if (!r.no && m.no) r.no = m.no; if (!r.date && m.date) r.date = m.date; if (!r.centre && m.centre) { r.centre = m.centre; r.placeText = m.placeText; }
+    var q = {}, d = {}, any = false, ids = {}, k; for (k in r.q) ids[k] = 1; for (k in m.q) ids[k] = 1;
+    for (k in ids) { var x = Number((r.q || {})[k]) || 0, y = Number((m.q || {})[k]) || 0; if (x === y) { if (x) q[k] = x; } else { d[k] = [x, y]; any = true; } }
+    if (any) { r.q1 = r.q || {}; r.q = q; r.doubt = d; }
+  });
+  /* the first reading saw only a note with no number (the one beside, cut at the edge): the numbered note of the second is added */
+  if (!nos.some(Boolean)) left().filter(function (x) { return x.no; }).forEach(function (x) { a.push(x); });
+  return a;
+}
 function eatReaderWrong(e) {
   var r = e.data.read; if (!r) return false;
   if (r.no !== e.data.no || r.date !== e.date || r.centre !== e.centre) return true;
@@ -1466,6 +1490,13 @@ function eatApply(db, mode, op, nowIso, info) {
     info.audit.push({ time: nowIso, who: 'Overview', action: 'PIN changed', detail: op.which === 'entry' ? 'Data entry PIN' : (op.which === 'delivery' ? 'Deliveries PIN' : 'Overview PIN') });
     return { ok: true };
   }
+  /* beta 1.71: Deliveries opens with a tap, or asks its PIN again (the PIN set before stays; a new PIN also asks it again) */
+  if (k === 'pin_open') {
+    var dl = db.settings.delivery || {}; if (!op.on && !dl.salt) return { ok: false, error: 'fields' };
+    dl.open = !!op.on; db.settings.delivery = dl; db.settings.rev = ++db.rev;
+    info.audit.push({ time: nowIso, who: 'Overview', action: 'PIN changed', detail: op.on ? 'Deliveries opens without a PIN' : 'Deliveries asks its PIN' });
+    return { ok: true };
+  }
   return { ok: false, error: 'kind' };
 }
 /* keep only numbers and known fields */
@@ -1600,7 +1631,32 @@ function eatClean(db, type, d) {
 /* beta 1.70 (Mauro, 28/12): a device with no link sends what Google says of the person (an ID token). Google checks it again for the database
    (store.googleCheck): made for the CYP apps, not expired, address verified, an account of the Workspace of cicetekelo.org (hd). Only then the
    answer has the key, the one of the link of the staff. It opens nothing by itself: each access still wants its PIN. The only call without the key */
+/* beta 1.71 (Mauro, 28/12: "non voglio che si entri con Google in enter data o in deliveries. In overview si"; the person of the deliveries
+   "dovrebbe essere senza PIN addirittura"): a device with no link opens Enter data and Deliveries with their PIN, checked here before a key
+   is given; Deliveries with no PIN when the Overview says so (settings.delivery.open). Each gets a key of its own (store.partKey), never the
+   one of the link: the key of Enter data opens Enter data and Deliveries, the key of Deliveries only the delivery notes. The Overview needs the
+   work account or the link. Wrong PINs without the link are counted apart from those of the devices in use (settings.guess), so a stranger who
+   tries cannot lock the canteens out: 5 wrong, one minute, then 2, 4, 8, up to an hour */
+function eatOpenPin(req, store) {
+  if (!store.key() || !store.partKey) return { ok: false, error: 'open_off' };
+  var db = store.load() || eatNewDb(), s = db.settings, m = req.mode, st = s[m], now = store.now();
+  function give() { var k = store.partKey(m); return { ok: true, key: k, hello: eatHandle({ key: k, action: 'hello' }, store) }; }
+  if (m === 'delivery' && st && st.open) return give();
+  if (!st || !st.salt) return { ok: false, error: 'no_pin' };
+  var g = s.guess && s.guess[m] || { n: 0, until: '' };
+  if (g.until && now < g.until) return { ok: false, error: 'locked', until: g.until };
+  if (!req.cred) return { ok: false, error: 'ask', salt: st.salt };
+  if (!s.guess) s.guess = {};
+  if (String(req.cred) !== st.cred) {
+    g.n++; g.until = g.n % 5 ? '' : new Date(Date.parse(now) + Math.min(60, Math.pow(2, g.n / 5 - 1)) * 60000).toISOString();
+    s.guess[m] = g; store.save(db, null);
+    return { ok: false, error: g.until ? 'locked' : 'pin', until: g.until };
+  }
+  if (g.n) { delete s.guess[m]; store.save(db, null); }
+  return give();
+}
 function eatOpen(req, store) {
+  if (req.mode === 'entry' || req.mode === 'delivery') return eatOpenPin(req, store);
   if (!store.googleCheck || !store.key()) return { ok: false, error: 'open_off' };
   var t = store.googleCheck(String(req.idToken || ''));
   if (!t || t.aud !== EAT_CLIENT || !t.verified || !(Number(t.exp) * 1000 > Date.parse(store.now()))) return { ok: false, error: 'google' };
@@ -1608,12 +1664,18 @@ function eatOpen(req, store) {
   if (String(t.hd || '').toLowerCase() !== EAT_WORK || email.split('@').length !== 2 || email.split('@')[1] !== EAT_WORK) return { ok: false, error: 'not_work', email: email };
   return { ok: true, key: store.key() };
 }
+var EAT_PART_CALLS = ['hello', 'login', 'sync', 'photo_put', 'inbox_list', 'inbox_read', 'inbox_done', 'gift_photo', 'read'];
 function eatHandle(req, store) {
   if (req && req.action === 'open' && !req.key) return eatOpen(req, store);
-  if (!req || !store.key() || req.key !== store.key()) return { ok: false, error: 'key' };
+  /* beta 1.71: the keys given without the link: Deliveries only, or Enter data and Deliveries */
+  var part = '', pk = String(req && req.key || '');
+  if (store.key() && store.partKey) ['entry', 'delivery'].forEach(function (m) { if (pk.indexOf(m + '.') === 0 && pk === store.partKey(m)) part = m; });
+  if (!req || !store.key() || (!part && req.key !== store.key())) return { ok: false, error: 'key' };
+  if (part && (EAT_PART_CALLS.indexOf(req.action) < 0 || (part === 'entry' && req.mode === 'admin'))) return { ok: false, error: 'rights' };
+  var lim = part === 'delivery'; if (lim) req.mode = 'delivery';
   var db = store.load() || eatNewDb(), now = store.now(), a = req.action, s = db.settings, i;
   var upgraded = eatUpgrade(db);
-  function pub() { return { settings: eatPublicSettings(s), names: db.names, centres: db.centres, items: db.items }; }
+  function pub() { return { settings: eatPublicSettings(s), names: lim ? [] : db.names, centres: db.centres, items: db.items }; }
   if (a === 'hello') { var h = pub(); h.ok = true; h.empty = !s.entry || !s.admin; h.now = now; h.version = EAT_VERSION; return h; }
   if (a === 'setup') {
     if (s.entry && s.admin) return { ok: false, error: 'not_empty' };
@@ -1627,8 +1689,10 @@ function eatHandle(req, store) {
   var mode = EAT_MODES.indexOf(req.mode) >= 0 ? req.mode : 'entry';
   if (!s.fails) s.fails = {}; if (!s.lock) s.lock = {};
   if (!s[mode]) return { ok: false, error: mode === 'delivery' ? 'no_pin' : 'empty' };
-  if (s.lock[mode] && now < s.lock[mode]) return { ok: false, error: 'locked', until: s.lock[mode] };
-  if (!req.cred || req.cred !== s[mode].cred) {
+  var noPin = mode === 'delivery' && !!s.delivery.open;
+  if (!noPin && s.lock[mode] && now < s.lock[mode]) return { ok: false, error: 'locked', until: s.lock[mode] };
+  if (!noPin && (!req.cred || req.cred !== s[mode].cred)) {
+    if (req.cred === 'open') return { ok: false, error: 'pin' };   /* beta 1.71: a phone that opened Deliveries when it had no PIN: not a wrong PIN */
     s.fails[mode] = (s.fails[mode] || 0) + 1;
     if (s.fails[mode] >= 5) { s.fails[mode] = 0; s.lock[mode] = new Date(Date.parse(now) + 60000).toISOString(); }
     store.save(db, null);
@@ -1652,7 +1716,7 @@ function eatHandle(req, store) {
         return store.inbox.put(pid, pim, /^\d{4}-\d\d-\d\dT[\d:.]+Z$/.test(pat) && pat <= now ? pat : now);
       }
       if (a === 'inbox_list') return { ok: true, items: store.inbox.list() };
-      if (a === 'inbox_read') return store.inbox.read(String(req.photo || ''), db, req.part === 'image' || req.part === 'reads' ? req.part : '');
+      if (a === 'inbox_read') return store.inbox.read(String(req.photo || ''), db, req.part === 'image' || req.part === 'reads' ? req.part : '', !!req.twice);
       return store.inbox.done(String(req.photo || ''), !!req.discard);
     } catch (errI) { return { ok: false, error: 'inbox', detail: String(errI).slice(0, 200) }; }
   }
@@ -1671,7 +1735,7 @@ function eatHandle(req, store) {
     var img = String(req.image || '');
     if (!img || img.length > 6000000 || !/^[A-Za-z0-9+\/=]+$/.test(img)) return { ok: false, error: 'image' };
     if (req.kind === 'plan') { if (!store.readPlan) return { ok: false, error: 'no_reader' }; try { return store.readPlan(img, db); } catch (err2) { return { ok: false, error: 'reader', detail: String(err2).slice(0, 200) }; } }
-    try { return store.read(img, db); } catch (err) { return { ok: false, error: 'reader', detail: String(err).slice(0, 200) }; }
+    try { return store.read(img, db, !!req.twice); } catch (err) { return { ok: false, error: 'reader', detail: String(err).slice(0, 200) }; }
   }
   if (a === 'note_read') {
     if (mode !== 'admin') return { ok: false, error: 'rights' };
@@ -1700,7 +1764,7 @@ function eatHandle(req, store) {
   var since = Number(req.since) || 0, out = pub();
   out.ok = true; out.results = results; out.rev = db.rev; out.now = now; out.full = since === 0; out.reader = !!(store.readerOn && store.readerOn()); out.who = store.readerWho ? store.readerWho() : ''; if (mode === 'admin' && store.backupInfo) out.backup = store.backupInfo();
   out.entries = [];
-  for (i = 0; i < db.entries.length; i++) if (db.entries[i].rev > since) out.entries.push(db.entries[i]);
+  for (i = 0; i < db.entries.length; i++) if (db.entries[i].rev > since && (!lim || db.entries[i].type === 'note')) out.entries.push(db.entries[i]);
   out.comments = [];
   for (i = 0; i < db.comments.length; i++) if (db.comments[i].rev > since && (mode === 'admin')) out.comments.push(db.comments[i]);
   return out;
@@ -1845,6 +1909,7 @@ function store_() {
   var P = props_();
   return {
     key: function () { return P.getProperty('key') || ''; },
+    partKey: function (m) { return partKey_(P.getProperty('key'), m); },
     now: function () { return new Date().toISOString(); },
     load: function () { var id = P.getProperty('dbId'); return id ? JSON.parse(DriveApp.getFileById(id).getBlob().getDataAsString('UTF-8')) : null; },
     /* beta 1.70: is this ID token of Google true, and whose is it? (eatOpen) */
@@ -1859,7 +1924,7 @@ function store_() {
        the Gemini key; with both, Claude reads and Gemini reads when Claude is busy */
     setReaderKey: function (v) { var k = /^sk-ant-/.test(v) ? 'claudeKey' : 'geminiKey'; if (v) props_().setProperty(k, v); else props_().deleteProperty('geminiKey'); },
     readerWho: function () { return props_().getProperty('claudeKey') ? 'Claude' + (props_().getProperty('geminiKey') ? ' (Gemini when Claude is busy)' : '') : (props_().getProperty('geminiKey') ? 'Gemini' : ''); },
-    read: readNote_,
+    read: function (img, db, twice) { return readNote_(img, db, '', '', twice); },
     readPlan: readPlan_,
     /* beta 1.45: the comment of the day, read by the fast reader (text only) */
     readText: function (text) { return gemini_(text, null, READ_FAST); },
@@ -1949,14 +2014,41 @@ function bookletFood_(n, db, before, skip) {
   n.q = q; n.remark = eatText((n.remark ? n.remark + ' · ' : '') + 'Read as ' + (was ? was.name : ids[0]) + '; this booklet carries only ' + it.name + ': check the food.', 200);
   return n;
 }
-function readCall_(img, db, cfg, before, skip, shot) {
+function readText_(db, cfg, before, skip, shot) {
   var text = readerPrompt_(db, shot || before || new Date().toISOString()) + ' ' + eatReaderKnow(db), bks = cfg.prior ? booklets_(db, before, skip) : [];
   if (bks.length) text += ' The booklets in use, each with the last note number saved and the food its notes carry: ' + bks.join('; ') + '. A new note usually has a number a little after one of these and carries the same food as the other notes of its booklet. Read each digit and each item carefully; where the writing is not clear, take the number and the food of its booklet.';
+  return text;
+}
+function readNotes_(json, db, before, skip) { return (json.notes || (json.note_number !== undefined ? [json] : [])).map(function (n) { return bookletFood_(readOne_(n, db), db, before, skip); }); }
+function readCall_(img, db, cfg, before, skip, shot) {
   /* beta 1.47: the photos read wrong before come with the right answer, as examples (the same hand, the same booklets) */
   var ex = cfg.prior ? readerExamples_(db, skip, before) : [];
-  var r = gemini_(text, img, cfg, ex); if (!r.ok) return r;
-  var notes = (r.json.notes || (r.json.note_number !== undefined ? [r.json] : [])).map(function (n) { return bookletFood_(readOne_(n, db), db, before, skip); });
-  return { ok: true, notes: notes, model: r.model, ms: r.ms };
+  var r = gemini_(readText_(db, cfg, before, skip, shot), img, cfg, ex); if (!r.ok) return r;
+  return { ok: true, notes: readNotes_(r.json, db, before, skip), model: r.model, ms: r.ms };
+}
+/* beta 1.71 (comment of Mauro, 28/12: 02 trays read as 5). One reader alone changes its mind: Claude read 02 as 5, 5 and then 2 on the same photo,
+   16 chickens as 16, 6 and 15. So the photo goes to two readers at the same time: the one of before, and Gemini Flash-Lite with the shape of
+   the digits of this clerk explained (READ_HAND). eatReadMerge (core.js) leaves empty the quantities they do not agree on, for the person to
+   write. Measured on 16 saved notes (28/12): 12 read right; 3 with two different quantities, so left empty; 1 blurred (saved 07) read 03 by both.
+   Gemini is asked with two models at the same time (each has its own free limit, 15 a minute and 500 a day) and the first of the list that
+   answers is used: one model alone was busy on 5 photos of 8. With no second reading the note says so (once) and the app asks to look twice. */
+var READ_SECOND = { name: 'second', models: ['gemini-3.5-flash-lite', 'gemini-flash-lite-latest'], high: false, prior: true };
+var READ_HAND = ' The clerk writes in capital letters and some digits look like letters: the 2 looks like an R or a Z (0R is 02, two), the 4 looks like an A (0A is 04, four; 3AKG is 34 kg), the 7 looks like a T or an F (0T is 07, seven), the 5 has a flat line on top. ' +
+  'The date on the same note shows the same hand: use its digits (the day, 12 for December, the year) to recognise the digits of the quantity. Pork, beans and fish usually have two digits before KG: read both. ' +
+  'A note cut at the edge of the photo, or with no red number in sight, has "readable" false; never give its quantity to the note beside it.';
+/* Who reads: with the key of Claude (beta 1.49) Claude as before and Gemini beside it, two readers that do not make the same mistakes;
+   with the key of Gemini alone, two readings of Gemini; with the key of Claude alone, one reading (a second one would use up the credits) */
+function readTwo_(img, db, before, skip, shot) {
+  var cfg = readCfg_(), key = props_().getProperty('geminiKey'), cl = !!props_().getProperty('claudeKey'), t0 = Date.now(), rs = null;
+  function alone() { var r = readCall_(img, db, cfg, before, skip, shot); if (r.ok) r.notes.forEach(function (n) { n.once = true; }); return r; }
+  if (!key || !UrlFetchApp.fetchAll) return alone();
+  var ex = readerExamples_(db, skip, before), text = readText_(db, cfg, before, skip, shot);
+  try { rs = UrlFetchApp.fetchAll([cl ? claudeReq_(text, img, ex) : gemReq_(cfg.models[0], key, text, img, cfg, ex)].concat(READ_SECOND.models.map(function (m) { return gemReq_(m, key, text + READ_HAND, img, READ_SECOND, ex); }))); } catch (e) { return alone(); }
+  var who = [cl ? claudeModel_() : cfg.models[0]].concat(READ_SECOND.models), got = [];
+  rs.forEach(function (x, i) { var j = x.getResponseCode() !== 200 ? null : (cl && !i ? claudeJson_(x) : gemJson_(x)); if (j && got.length < 2) got.push({ who: who[i], notes: readNotes_(j, db, before, skip) }); });
+  if (!got.length) return alone();
+  if (got.length < 2) got[0].notes.forEach(function (n) { n.once = true; });
+  return { ok: true, notes: got.length < 2 ? got[0].notes : eatReadMerge(got[0].notes, got[1].notes), model: got.map(function (g) { return g.who; }).join(' + '), ms: Date.now() - t0, twice: got.length > 1 };
 }
 /* beta 1.23 (review 1/12): one call to Gemini for the two readers (delivery notes, menu of the week): the models in turn, the JSON answer.
    404: the model name is gone (or not open to this key); 500/503: the model is busy ("high demand", 24/11); 400 on the high resolution
@@ -1977,43 +2069,59 @@ function gemini_(text, img, cfg, ex) {
   /* beta 1.49: with a Claude key, Claude reads first; when it is busy or fails, Gemini (if it has a key) */
   if (props_().getProperty('claudeKey')) { var rc = claude_(text, img, ex); if (rc.ok || rc.error === 'reader_key' || !props_().getProperty('geminiKey')) return rc; }
   var key = props_().getProperty('geminiKey'); if (!key) return { ok: false, error: 'no_reader' };
-  var gc = { responseMimeType: 'application/json' }; if (cfg.high) gc.mediaResolution = 'MEDIA_RESOLUTION_HIGH';
-  var body = { contents: [{ parts: img ? [{ text: text }].concat(ex || []).concat([{ inline_data: { mime_type: 'image/jpeg', data: img } }]) : [{ text: text }] }], generationConfig: gc }, last = '', busy = false, t0 = Date.now();
+  var last = '', busy = false, t0 = Date.now();
   for (var i = 0; i < cfg.models.length; i++) {
-    var res = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models/' + cfg.models[i] + ':generateContent', { method: 'post', contentType: 'application/json', headers: { 'x-goog-api-key': key }, payload: JSON.stringify(body), muteHttpExceptions: true });
-    var code = res.getResponseCode(); last = cfg.models[i] + ' ' + code + ' ' + res.getContentText().slice(0, 160);
+    var rq = gemReq_(cfg.models[i], key, text, img, cfg, ex), url = rq.url; delete rq.url;
+    var res = UrlFetchApp.fetch(url, rq), code = res.getResponseCode(); last = cfg.models[i] + ' ' + code + ' ' + res.getContentText().slice(0, 160);
     if (code === 500 || code === 503) { busy = true; continue; }
     if (code === 404 || (code === 400 && i < cfg.models.length - 1 && !/API key/i.test(last))) continue;
     if (code !== 200) return { ok: false, error: code === 400 || code === 403 ? 'reader_key' : (code === 429 ? 'reader_busy' : 'reader'), detail: last };
-    var out = JSON.parse(res.getContentText()), parts = (((out.candidates || [])[0] || {}).content || {}).parts || [], tx = '';
-    for (var j = 0; j < parts.length; j++) if (parts[j].text && !parts[j].thought) tx += parts[j].text;
-    try { return { ok: true, json: JSON.parse(tx.replace(/^\s*```(?:json)?/, '').replace(/```\s*$/, '')), model: cfg.models[i], ms: Date.now() - t0 }; }
-    catch (e) { return { ok: false, error: 'reader', detail: 'not json' }; }
+    var js = gemJson_(res); if (!js) return { ok: false, error: 'reader', detail: 'not json' };
+    return { ok: true, json: js, model: cfg.models[i], ms: Date.now() - t0 };
   }
   return { ok: false, error: busy ? 'reader_busy' : 'reader', detail: last };
 }
+function gemReq_(model, key, text, img, cfg, ex) {
+  var gc = { responseMimeType: 'application/json' }; if (cfg.high) gc.mediaResolution = 'MEDIA_RESOLUTION_HIGH'; if (cfg.think) gc.thinkingConfig = { thinkingLevel: cfg.think };
+  var body = { contents: [{ parts: img ? [{ text: text }].concat(ex || []).concat([{ inline_data: { mime_type: 'image/jpeg', data: img } }]) : [{ text: text }] }], generationConfig: gc };
+  return { url: 'https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent', method: 'post', contentType: 'application/json', headers: { 'x-goog-api-key': key }, payload: JSON.stringify(body), muteHttpExceptions: true };
+}
+function gemJson_(res) {
+  try {
+    var out = JSON.parse(res.getContentText()), parts = (((out.candidates || [])[0] || {}).content || {}).parts || [], tx = '';
+    for (var j = 0; j < parts.length; j++) if (parts[j].text && !parts[j].thought) tx += parts[j].text;
+    return JSON.parse(tx.replace(/^\s*```(?:json)?/, '').replace(/```\s*$/, ''));
+  } catch (e) { return null; }
+}
 /* beta 1.49: the same reading with Claude (Messages API). The Gemini parts of the examples ({ text } and { inline_data }) become Claude blocks.
    Model: script property claudeModel, else Claude Haiku 5.5 (quick and cheap, paid with the monthly API credits of the Max plan). */
-function claude_(text, img, ex) {
-  var key = props_().getProperty('claudeKey'); if (!key) return { ok: false, error: 'no_reader' };
-  var model = props_().getProperty('claudeModel') || 'claude-haiku-5-5', t0 = Date.now();
+function claudeModel_() { return props_().getProperty('claudeModel') || 'claude-haiku-5-5'; }
+function claudeReq_(text, img, ex) {
   var blk = function (p) { return p.inline_data ? { type: 'image', source: { type: 'base64', media_type: p.inline_data.mime_type, data: p.inline_data.data } } : { type: 'text', text: p.text }; };
   var content = [{ type: 'text', text: text + ' Answer with the JSON only, no other words.' }].concat((img ? ex || [] : []).map(blk));
   if (img) content.push({ type: 'image', source: { type: 'base64', media_type: 'image/jpeg', data: img } });
-  var res = UrlFetchApp.fetch('https://api.anthropic.com/v1/messages', { method: 'post', contentType: 'application/json', muteHttpExceptions: true,
-    headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01' }, payload: JSON.stringify({ model: model, max_tokens: 2000, messages: [{ role: 'user', content: content }] }) });
-  var code = res.getResponseCode(), body = res.getContentText(), last = model + ' ' + code + ' ' + body.slice(0, 160);
-  if (code !== 200) return { ok: false, error: code === 401 || code === 403 ? 'reader_key' : (code === 429 || code === 529 || code >= 500 ? 'reader_busy' : 'reader'), detail: last };
-  var out = JSON.parse(body), tx = (out.content || []).filter(function (b) { return b.type === 'text'; }).map(function (b) { return b.text; }).join('');
-  var m = tx.replace(/^[\s\S]*?```(?:json)?/, '').replace(/```[\s\S]*$/, ''); if (!/```/.test(tx)) m = tx.slice(tx.indexOf('{'), tx.lastIndexOf('}') + 1);
-  try { return { ok: true, json: JSON.parse(m), model: model, ms: Date.now() - t0 }; } catch (e) { return { ok: false, error: 'reader', detail: 'not json: ' + tx.slice(0, 120) }; }
+  return { url: 'https://api.anthropic.com/v1/messages', method: 'post', contentType: 'application/json', muteHttpExceptions: true,
+    headers: { 'x-api-key': props_().getProperty('claudeKey'), 'anthropic-version': '2023-06-01' }, payload: JSON.stringify({ model: claudeModel_(), max_tokens: 2000, messages: [{ role: 'user', content: content }] }) };
+}
+function claudeText_(res) { try { return (JSON.parse(res.getContentText()).content || []).filter(function (b) { return b.type === 'text'; }).map(function (b) { return b.text; }).join(''); } catch (e) { return ''; } }
+function claudeJson_(res) {
+  var tx = claudeText_(res), m = tx.replace(/^[\s\S]*?```(?:json)?/, '').replace(/```[\s\S]*$/, ''); if (!/```/.test(tx)) m = tx.slice(tx.indexOf('{'), tx.lastIndexOf('}') + 1);
+  try { return JSON.parse(m); } catch (e) { return null; }
+}
+function claude_(text, img, ex) {
+  if (!props_().getProperty('claudeKey')) return { ok: false, error: 'no_reader' };
+  var t0 = Date.now(), rq = claudeReq_(text, img, ex), url = rq.url; delete rq.url;
+  var res = UrlFetchApp.fetch(url, rq), code = res.getResponseCode();
+  if (code !== 200) return { ok: false, error: code === 401 || code === 403 ? 'reader_key' : (code === 429 || code === 529 || code >= 500 ? 'reader_busy' : 'reader'), detail: claudeModel_() + ' ' + code + ' ' + res.getContentText().slice(0, 160) };
+  var js = claudeJson_(res); return js ? { ok: true, json: js, model: claudeModel_(), ms: Date.now() - t0 } : { ok: false, error: 'reader', detail: 'not json: ' + claudeText_(res).slice(0, 120) };
 }
 /* have: the id of the photo when it is already on Drive (a photo to check): it is not saved again */
-function readNote_(img, db, have, shot) {
+/* beta 1.71: twice is asked by the app that shows what is not clear (beta 1.71 and after); an older one gets one reading, as before */
+function readNote_(img, db, have, shot, twice) {
   if (!readerOn_()) return { ok: false, error: 'no_reader' };
   var name = 'delivery-' + Utilities.formatDate(new Date(), 'Africa/Lusaka', 'yyyy-MM-dd_HHmmss') + '.jpg';
   var file = have ? { getId: function () { return have; } } : photoFolder_().createFile(Utilities.newBlob(Utilities.base64Decode(img), 'image/jpeg', name));
-  var r = readCall_(img, db, readCfg_(), undefined, undefined, shot);
+  var r = twice ? readTwo_(img, db, undefined, undefined, shot) : readCall_(img, db, readCfg_(), undefined, undefined, shot);
   if (!r.ok) return { ok: false, error: r.error, detail: r.detail, photo: file.getId() };
   return { ok: true, photo: file.getId(), reads: r.notes, read: r.notes[0] || { clear: false, no: '', date: '', centre: '', q: {} }, model: r.model };
 }
@@ -2021,6 +2129,8 @@ function readNote_(img, db, have, shot) {
    office saved. The log gives, for each note, whether the number, the place and every quantity were read right, and the time. */
 function readerTestFast() { readerTest_(READ_FAST); }
 function readerTestGood() { readerTest_(READ_GOOD); }
+/* beta 1.71: the reading as the app gets it now (two readings). "to write" are the quantities left empty for the person */
+function readerTestTwo() { readerTest_({ name: 'two', models: READ_FAST.models, two: true }); }
 /* beta 1.45: run from the editor to see what the reader finds in the last comments of the day; writes nothing */
 function noteReadTest() {
   var db = store_().load(), list = db.entries.filter(function (e) { return e.type === 'dnote' && !e.del && e.data && e.data.t; }).sort(function (a, b) { return a.at < b.at ? 1 : -1; }).slice(0, 6);
@@ -2038,16 +2148,17 @@ function readerTest_(cfg) {
   for (var i = 0; i < list.length; i++) {
     if (Date.now() - t0 > 290000) { Logger.log('Stopped: 5 minutes.'); break; }
     var e = list[i], img; try { img = Utilities.base64Encode(DriveApp.getFileById(e.data.photo).getBlob().getBytes()); } catch (x) { Logger.log(e.data.no + ': photo not found'); continue; }
-    var r = readCall_(img, db, cfg, e.at, e.data.no); tot.n++;
+    var r = cfg.two ? readTwo_(img, db, e.at, e.data.no) : readCall_(img, db, cfg, e.at, e.data.no); tot.n++;
     if (!r.ok) { tot.fail++; Logger.log(e.data.no + ': ' + r.error + ' ' + (r.detail || '')); continue; }
     tot.ms += r.ms;
     var best = r.notes.filter(function (n) { return n.no === e.data.no; })[0] || r.notes.filter(function (n) { return n.centre === e.centre; })[0] || r.notes[0] || { no: '', centre: '', q: {} };
     var ids = {}, k, ok = 0, all = 0; for (k in e.data.q) ids[k] = 1; for (k in best.q) ids[k] = 1;
+    for (k in (best.doubt || {})) ids[k] = 1;
     for (k in ids) { all++; if (Number(best.q[k] || 0) === Number(e.data.q[k] || 0)) ok++; }
     var gN = best.no === e.data.no, gP = best.centre === e.centre, gI = ok === all;
     tot.no += gN ? 1 : 0; tot.place += gP ? 1 : 0; tot.items += gI ? 1 : 0; tot.all += gN && gP && gI ? 1 : 0;
     Logger.log(e.data.no + ' ' + e.centre + ': number ' + (gN ? 'right' : 'read ' + best.no) + ', place ' + (gP ? 'right' : 'read ' + (best.centre || best.placeText)) +
-      ', quantities ' + ok + '/' + all + (gI ? '' : ' (saved ' + JSON.stringify(e.data.q) + ', read ' + JSON.stringify(best.q) + ')') + ' · ' + r.model + ' ' + Math.round(r.ms / 1000) + ' s');
+      ', quantities ' + ok + '/' + all + (gI ? '' : ' (saved ' + JSON.stringify(e.data.q) + ', read ' + JSON.stringify(best.q) + (best.doubt ? ', to write ' + JSON.stringify(best.doubt) : '') + ')') + ' · ' + r.model + ' ' + Math.round(r.ms / 1000) + ' s');
   }
   Logger.log('Total ' + cfg.name + ': ' + tot.n + ' read, ' + tot.fail + ' failed. Number right ' + tot.no + ', place right ' + tot.place + ', all quantities right ' + tot.items + ', the whole note right ' + tot.all + '. Average ' + Math.round(tot.ms / Math.max(1, tot.n - tot.fail) / 1000) + ' s.');
 }
@@ -2086,13 +2197,13 @@ var inbox_ = {
   },
   /* beta 1.48 (Mauro, 7/12: "why it takes so long to open a photo"): part 'image' gives the photo at once, with a reading already kept;
      part 'reads' reads it (when not read yet) and gives only the reading; no part: both, as before */
-  read: function (id, db, part) {
+  read: function (id, db, part, twice) {
     var f = inboxFile_(id); if (!f) return { ok: false, error: 'nofile' };
     var m = inboxMeta_(f), why = '';
     if (part === 'image') return { ok: true, photo: id, image: Utilities.base64Encode(f.getBlob().getBytes()), at: m.at || '', reads: m.reads || [], read: !!m.reads };
     var img = Utilities.base64Encode(f.getBlob().getBytes());
     if (!m.reads) {
-      var r = readerOn_() ? readNote_(img, db, id, m.at || f.getDateCreated().toISOString()) : { ok: false, error: 'no_reader' };
+      var r = readerOn_() ? readNote_(img, db, id, m.at || f.getDateCreated().toISOString(), twice) : { ok: false, error: 'no_reader' };
       if (r.ok) { m.reads = r.reads || []; m.fast = r.model; try { f.setDescription(JSON.stringify(m)); } catch (e) {} } else why = r.error || 'reader';
     }
     return part === 'reads' ? { ok: true, photo: id, at: m.at || '', reads: m.reads || [], why: why, read: !!m.reads } : { ok: true, photo: id, image: img, at: m.at || '', reads: m.reads || [], why: why };
@@ -2199,6 +2310,8 @@ function installBackup() {
 }
 function backupInfo_() { return { on: props_().getProperty('backupOn') === '1', last: props_().getProperty('backupLast') || '' }; }
 function reply_(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
+/* beta 1.71: the keys of Enter data and Deliveries, made from the key of the database (they change with it and do not lead back to it) */
+function partKey_(k, m) { return k ? m + '.' + Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, m + ':' + k, Utilities.Charset.UTF_8).map(function (b) { return ('0' + ((b + 256) % 256).toString(16)).slice(-2); }).join('') : ''; }
 /* the store for a request that should only read: a save stops the request, which is then run again with the lock */
 function readOnly_(st) { var o = {}; for (var k in st) o[k] = st[k]; o.save = function () { throw new Error('needs_lock'); }; return o; }
 function doPost(e) {
@@ -2207,7 +2320,7 @@ function doPost(e) {
     var req = JSON.parse(e.postData.contents);
     /* beta 1.64: moving to another Google account. The old script sends the phones to the new one; the new one waits until it is filled */
     var MP = props_(), mv = MP.getProperty('movedTo');
-    if (mv && req && (req.action === 'open' ? !req.key : req.key && req.key === MP.getProperty('key'))) return reply_({ ok: false, error: 'moved', url: mv });
+    if (mv && req && (req.action === 'open' ? !req.key : req.key && (req.key === MP.getProperty('key') || req.key === partKey_(MP.getProperty('key'), String(req.key).split('.')[0])))) return reply_({ ok: false, error: 'moved', url: mv });
     if (MP.getProperty('busy')) return reply_({ ok: false, error: 'busy' });
     /* one phone at a time, so two saves never overwrite each other */
     /* reading a photo takes several seconds and writes nothing in the database: it does not wait for the others */
@@ -2216,6 +2329,11 @@ function doPost(e) {
        phones; only when it has to write (a wrong PIN counted, a lock lifted) it is run again with the lock */
     if (req.action === 'login') {
       try { return reply_(eatHandle(req, readOnly_(store_()))); } catch (ro) { if (String(ro).indexOf('needs_lock') < 0) throw ro; }
+      lock = LockService.getScriptLock(); lock.waitLock(25000);
+      return reply_(eatHandle(req, store_()));
+    }
+    if (req.action === 'open' && (req.mode === 'entry' || req.mode === 'delivery')) {   /* beta 1.71: a wrong PIN is written, with the lock */
+      try { return reply_(eatHandle(req, readOnly_(store_()))); } catch (ro2) { if (String(ro2).indexOf('needs_lock') < 0) throw ro2; }
       lock = LockService.getScriptLock(); lock.waitLock(25000);
       return reply_(eatHandle(req, store_()));
     }
