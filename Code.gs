@@ -1,6 +1,6 @@
 /* CYP EAT: the rules. The same text runs in the Google script (shared database), in the app (to show a change at once)
    and in the tests. Plain ES5 so it runs everywhere. */
-var EAT_VERSION = 'beta 1.71';
+var EAT_VERSION = 'beta 1.72';
 /* beta 1.70: the Google client of the CYP apps (the same of CYP EDU; not a secret) and the domain of the work accounts */
 var EAT_CLIENT = '166150307011-am73tt7tuchl77ncu0dhl92jom7v6lm9.apps.googleusercontent.com', EAT_WORK = 'cicetekelo.org';
 var EAT_MEALS = ['Breakfast', 'Lunch', 'Dinner'];
@@ -1665,6 +1665,45 @@ function eatOpen(req, store) {
   return { ok: true, key: store.key() };
 }
 var EAT_PART_CALLS = ['hello', 'login', 'sync', 'photo_put', 'inbox_list', 'inbox_read', 'inbox_done', 'gift_photo', 'read'];
+/* ---------- beta 1.72: the requests of CYP FIN (Mauro, 2/1/2027: "voglio integrazione e coordinamento tra fin e eat, auto updates") ----------
+   CYP FIN takes the quantities of a request of the Canteen from the delivery notes saved here; an item taken from the notes keeps the month and the
+   food in it.eat ("2026-12|prk"). Here they are only read: how much of each food is asked for, and how far the request is. No names of people. */
+var EAT_FIN_FROM = '2026-12', EAT_FIN_FOODS = ['mm', 'chk', 'egg', 'fsh', 'prk', 'sau'];
+/* the months shown: this one and the three before, the last first */
+function eatFinMonths(today) {
+  var y = Number(String(today).slice(0, 4)), m = Number(String(today).slice(5, 7)), out = [], i, ym;
+  for (i = 0; i < 4; i++) { ym = y + '-' + (m < 10 ? '0' : '') + m; if (ym >= EAT_FIN_FROM) out.push(ym); if (--m < 1) { m = 12; y--; } }
+  return out;
+}
+/* the database of CYP FIN in a few rows, [{ no, ym, id, q, amount, st, paid }]. A request not sent yet, cancelled or not approved does not count; a lower
+   quantity written in the review takes the place of the one asked for */
+function eatFinSum(fin, today) {
+  var ms = eatFinMonths(today), out = [];
+  ((fin && fin.requests) || []).forEach(function (r) {
+    if ((r.draft && r.status === 'To revise') || r.status === 'Cancelled' || r.status === 'Not approved') return;
+    var at = {};
+    (r.items || []).forEach(function (it, i) {
+      var k = String(it.eat || ''), ym = k.slice(0, 7), id = k.slice(8), v = r.rvItems && r.rvItems[i] ? r.rvItems[i] : it, q = Number(v.qty), o;
+      if (ms.indexOf(ym) < 0 || EAT_FIN_FOODS.indexOf(id) < 0 || !(q > 0)) return;
+      o = at[k]; if (!o) { o = at[k] = { no: String(r.no || ''), ym: ym, id: id, q: 0, amount: 0, st: String(r.status || ''), paid: r.status === 'Paid' ? String(r.paidAt || '').slice(0, 10) : '' }; out.push(o); }
+      o.q = Math.round((o.q + q) * 100) / 100; o.amount = Math.round((o.amount + (Number(v.amount) || 0)) * 100) / 100;
+    });
+  });
+  return out;
+}
+/* month by month, the last first: what the delivery notes say, what the requests ask for, and the difference (over: more asked for than on the notes).
+   A donation has no cost. [{ ym, open: the month is not over, rows: [{ id, q, asked, over, left, reqs }] }] */
+function eatFinCheck(db, rows, today) {
+  var r2 = function (x) { return Math.round(x * 100) / 100; };
+  return eatFinMonths(today).map(function (ym) {
+    var q = {};
+    eatNotes(db, ym + '-01', ym + '-31').forEach(function (e) { if (!eatIsGift(e)) for (var k in e.data.q) q[k] = (q[k] || 0) + Number(e.data.q[k] || 0); });
+    return { ym: ym, open: ym >= String(today).slice(0, 7), rows: EAT_FIN_FOODS.map(function (id) {
+      var L = (rows || []).filter(function (x) { return x.ym === ym && x.id === id; }), a = L.reduce(function (n, x) { return n + x.q; }, 0), n = r2(q[id] || 0), d = r2(a - n);
+      return { id: id, q: n, asked: r2(a), over: d > 0.005 ? d : 0, left: d < -0.005 ? r2(-d) : 0, reqs: L };
+    }).filter(function (x) { return x.q > 0 || x.asked > 0; }) };
+  }).filter(function (m) { return m.rows.length; });
+}
 function eatHandle(req, store) {
   if (req && req.action === 'open' && !req.key) return eatOpen(req, store);
   /* beta 1.71: the keys given without the link: Deliveries only, or Enter data and Deliveries */
@@ -1744,6 +1783,8 @@ function eatHandle(req, store) {
     try { var nr = store.readText(np); if (!nr || !nr.ok) return nr || { ok: false, error: 'reader' }; var nf = eatNoteFacts(db, String(req.centre), nr.json); return { ok: true, facts: nf.facts, summary: nf.summary }; }
     catch (errN) { return { ok: false, error: 'reader', detail: String(errN).slice(0, 200) }; }
   }
+  /* beta 1.72: the requests of the Canteen in CYP FIN, for the Overview only; nothing is written. null: CYP FIN cannot be read now */
+  if (a === 'fin') { if (mode !== 'admin') return { ok: false, error: 'rights' }; return { ok: true, fin: store.fin ? store.fin(new Date(Date.parse(now) + 7200000).toISOString().slice(0, 10)) : null }; }
   if (a === 'reader_key') {
     if (mode !== 'admin' || !store.setReaderKey) return { ok: false, error: 'rights' };
     store.setReaderKey(String(req.value || '').trim());
@@ -1905,6 +1946,28 @@ function audit_(list) {
   for (var i = 0; i < list.length; i++) rows.push([when_(list[i].time), safe_(list[i].who), list[i].action, safe_(list[i].detail)]);
   sh.getRange(sh.getLastRow() + 1, 1, rows.length, LOG_HEAD.length).setValues(rows);
 }
+/* ---------- beta 1.72: the requests of CYP FIN ----------
+   Its database is a file of the same Google account (folder "CYP FIN"). It is only read, and again only when it has changed. The script property finId
+   keeps which file it is; without it, or when that file is gone, the file is looked for by its name */
+function finFile_() {
+  var P = props_(), id = P.getProperty('finId'), f = null, best = null, d, it;
+  if (id) { try { f = DriveApp.getFileById(id); if (!f.isTrashed()) return f; } catch (e) {} }
+  d = DriveApp.getFoldersByName('CYP FIN');
+  while (d.hasNext()) { it = d.next().getFilesByName('cyp-fin-database.json'); while (it.hasNext()) { f = it.next(); if (!f.isTrashed() && (!best || f.getLastUpdated() > best.getLastUpdated())) best = f; } }
+  if (best) P.setProperty('finId', best.getId());
+  return best;
+}
+function fin_(today) {
+  try {
+    var f = finFile_(); if (!f) return null;
+    var c = CacheService.getScriptCache(), mark = [today, f.getId(), f.getLastUpdated().getTime()].join('|'), hit = null, rows;
+    try { hit = JSON.parse(c.get('fin1') || 'null'); } catch (e) {}
+    if (hit && hit.mark === mark) return hit.rows;
+    rows = eatFinSum(JSON.parse(f.getBlob().getDataAsString('UTF-8')), today);
+    try { c.put('fin1', JSON.stringify({ mark: mark, rows: rows }), 21600); } catch (e) {}
+    return rows;
+  } catch (e) { console.error('fin: ' + e); return null; }
+}
 function store_() {
   var P = props_();
   return {
@@ -1933,6 +1996,7 @@ function store_() {
     photoSave: function (img, kind) { var nm = (kind || 'photo') + '-' + Utilities.formatDate(new Date(), 'Africa/Lusaka', 'yyyy-MM-dd_HHmmss') + '.jpg';
       return { ok: true, photo: photoFolder_().createFile(Utilities.newBlob(Utilities.base64Decode(img), 'image/jpeg', nm)).getId() }; },
     backupInfo: backupInfo_,
+    fin: fin_,
     save: function (db, info) {
       var text = JSON.stringify(db), id = P.getProperty('dbId'), f = folder_();
       if (id) DriveApp.getFileById(id).setContent(text); else P.setProperty('dbId', f.createFile(DB_FILE, text, 'application/json').getId());
@@ -2337,7 +2401,7 @@ function doPost(e) {
       lock = LockService.getScriptLock(); lock.waitLock(25000);
       return reply_(eatHandle(req, store_()));
     }
-    if (['hello', 'open', 'read', 'note_read', 'photo_put', 'gift_photo', 'inbox_list', 'inbox_read', 'inbox_done'].indexOf(req.action) < 0) { lock = LockService.getScriptLock(); lock.waitLock(25000); }
+    if (['hello', 'open', 'read', 'note_read', 'photo_put', 'gift_photo', 'inbox_list', 'inbox_read', 'inbox_done', 'fin'].indexOf(req.action) < 0) { lock = LockService.getScriptLock(); lock.waitLock(25000); }
     return reply_(eatHandle(req, store_()));
   } catch (err) { return reply_({ ok: false, error: 'server', detail: String(err) }); }
   finally { if (lock) { try { lock.releaseLock(); } catch (x) {} } }
